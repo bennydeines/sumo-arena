@@ -1,9 +1,6 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://scripts/menu.gd" id="1_menu"]
-[ext_resource type="PackedScene" path="res://scenes/arena.tscn" id="2_arena"]
 
 [node name="Menu" type="Node"]
 script = ExtResource("1_menu")
-
-[node name="Arena" parent="." instance=ExtResource("2_arena")]

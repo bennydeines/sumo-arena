@@ -22,6 +22,7 @@ const SOUNDS := {
 	&"powerup": preload("res://audio/powerup.wav"),
 	&"powerdown": preload("res://audio/powerdown.wav"),
 	&"shockwave": preload("res://audio/shockwave.wav"),
+	&"wind": preload("res://audio/wind.wav"),
 }
 const MUSIC := preload("res://audio/music_taiko.wav")
 ## So viele Sounds können gleichzeitig klingen.

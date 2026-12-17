@@ -197,6 +197,18 @@ def make_shockwave():
     return boom + whoosh
 
 
+def make_wind():
+    """Heulende Windböe: gefiltertes Rauschen, das an- und abschwillt."""
+    d = 3.4
+    t = t_axis(d)
+    swell = env_ad(d, 0.45) ** 1.5
+    cutoff = 250 + 1400 * swell + 200 * np.sin(2 * np.pi * 0.9 * t)
+    hiss = noise(d)
+    band = lowpass(hiss, cutoff) - lowpass(hiss, 120)  # Bandpass: ohne tiefes Brummen
+    howl = sweep(380, 520, d, curve=1.0) * 0.08 * swell  # leises Pfeifen
+    return (band * 3.0 + howl) * swell
+
+
 # --- Musik: Taiko-Loop --------------------------------------------------------
 
 def taiko_don(d=0.6):
@@ -260,7 +272,7 @@ if __name__ == "__main__":
         "bump": make_bump, "hit": make_hit, "fall": make_fall, "splash": make_splash,
         "rumble": make_rumble, "win": make_win, "champion": make_champion,
         "draw": make_draw, "spawn": make_spawn, "powerup": make_powerup,
-        "powerdown": make_powerdown, "shockwave": make_shockwave, "music_taiko": make_music,
+        "powerdown": make_powerdown, "shockwave": make_shockwave, "wind": make_wind, "music_taiko": make_music,
     }
     for name, make in sounds.items():
         # Eigener fester Zufalls-Startwert pro Sound: Neue Sounds ändern alte nicht.

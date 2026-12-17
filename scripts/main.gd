@@ -46,13 +46,18 @@ var _spawner: PowerUpSpawner
 var _center_label: Label
 var _hint_label: Label
 
-@onready var arena: Arena = $Arena
+## Die Arena wird beim Start geladen (Auswahl im Menü, siehe GameSettings.ARENAS).
+var arena: Arena
 
 
 func _ready() -> void:
 	# Main läuft auch in der Pause weiter (für das Pausenmenü), Spieler und Arena nicht.
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	arena = load(GameSettings.pick_arena_scene()).instantiate()
 	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(arena)
+	arena.wind_warning.connect(_on_wind_warning)
+	arena.wind_started.connect(_on_wind_started)
 	var count := clampi(GameSettings.player_count, GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS)
 	_build_screens(count)
 	_build_overlay()
@@ -88,11 +93,12 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_round_time += delta
 			arena.update_shrink(_round_time)
+			arena.update_weather(_round_time, delta)
 			_spawner.update(_round_time)
 			if _state_time > GO_TEXT_TIME:
 				var since_shrink := _round_time - arena.shrink_delay
 				var warn := since_shrink >= 0.0 and since_shrink < SHRINK_WARNING_TIME
-				_show_text("", "Die Arena schrumpft!" if warn else "")
+				_show_text("", "Die Arena schrumpft!" if warn else arena.weather_hint())
 				if since_shrink >= 0.0 and not _shrink_announced:
 					_shrink_announced = true
 					Sfx.play(&"rumble")
@@ -106,6 +112,14 @@ func _process(delta: float) -> void:
 				else:
 					_start_round()
 	_update_hud()
+
+
+func _physics_process(_delta: float) -> void:
+	if arena.wind == Vector3.ZERO or _paused:
+		return
+	for player in players:
+		if player.alive and not player.freeze:
+			player.apply_wind(arena.wind)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -231,6 +245,8 @@ func _spawn_players(count: int) -> void:
 		player.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(player)
 		player.setup(i, GameSettings.PLAYER_COLORS[i])
+		player.ground_drag_factor = arena.ground_drag_factor
+		player.move_accel_factor = arena.move_accel_factor
 		player.camera = cameras[i]
 		cameras[i].target = player
 		player.jumped.connect(_on_player_jumped)
@@ -324,6 +340,16 @@ func _on_power_up_collected(kind: PowerUp.Kind, player: SumoPlayer, at: Vector3)
 		_shockwave(player)
 	else:
 		player.apply_power_up(kind, PowerUp.kind_duration(kind))
+
+
+func _on_wind_warning(_direction: Vector3) -> void:
+	Sfx.play(&"tick", -4.0, 0.6)
+
+
+func _on_wind_started(_direction: Vector3) -> void:
+	Sfx.play(&"wind")
+	for camera in cameras:
+		camera.add_trauma(0.2)
 
 
 func _on_power_up_ended(_player: SumoPlayer) -> void:

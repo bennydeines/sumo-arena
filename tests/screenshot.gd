@@ -7,6 +7,7 @@ extends Node
 ##   SHOT_PATH    = Zieldatei (Standard: user://screenshot.png)
 ##   SHOT_TIME    = Sekunden bis zum Foto (Standard: 5)
 ##   SHOT_DASH    = 1: Spieler 1 dasht nach 3,6 s
+##   SHOT_ARENA   = Index in GameSettings.ARENAS (Standard: 0)
 
 var _time := 0.0
 var _shot_time := 5.0
@@ -17,6 +18,8 @@ var _main: Node
 func _ready() -> void:
 	var players := OS.get_environment("SHOT_PLAYERS")
 	GameSettings.player_count = int(players) if players.is_valid_int() else 2
+	var arena := OS.get_environment("SHOT_ARENA")
+	GameSettings.arena_choice = int(arena) if arena.is_valid_int() else 0
 	var path := OS.get_environment("SHOT_PATH")
 	if not path.is_empty():
 		_path = path

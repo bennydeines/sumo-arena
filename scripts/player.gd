@@ -50,6 +50,10 @@ signal power_up_ended(player: SumoPlayer)
 ## Turbo: Anteil der normalen Dash-Abklingzeit.
 @export var turbo_cooldown_factor := 0.35
 
+## Bodeneigenschaften der Arena (1 = normal, kleiner = rutschiger). Setzt main.gd.
+var ground_drag_factor := 1.0
+var move_accel_factor := 1.0
+
 var player_index := 0
 var color := Color.WHITE
 var controls: PlayerControls
@@ -159,6 +163,11 @@ func receive_push(velocity_change: Vector3) -> void:
 	apply_central_impulse(velocity_change * _base_mass)
 
 
+## Wind schiebt den Ball. Schwere Bälle (Schwergewicht) trotzen ihm besser.
+func apply_wind(acceleration: Vector3) -> void:
+	apply_central_force(acceleration * _base_mass)
+
+
 ## Startet die Wirkung eines Power-ups. Ein neues ersetzt ein altes.
 func apply_power_up(kind: PowerUp.Kind, duration: float) -> void:
 	_clear_power_up()
@@ -216,13 +225,13 @@ func _physics_process(delta: float) -> void:
 	var grounded := _is_grounded()
 	if grounded and not is_dashing():
 		var horizontal := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-		apply_central_force(-horizontal * ground_drag * mass)
+		apply_central_force(-horizontal * ground_drag * ground_drag_factor * mass)
 
 	if not input_enabled or controls == null:
 		return
 
 	var move_dir := _camera_relative(controls.get_move())
-	var accel := move_accel * (1.0 if grounded else air_control)
+	var accel := move_accel * move_accel_factor * (1.0 if grounded else air_control)
 	if power_kind == PowerUp.Kind.TURBO:
 		accel *= turbo_accel_factor
 	apply_central_force(move_dir * accel * mass)

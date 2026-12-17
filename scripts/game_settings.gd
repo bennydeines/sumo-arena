@@ -19,3 +19,21 @@ var rounds_to_win := 3
 var split_horizontal := true
 ## Power-ups an oder aus (im Menü umschaltbar).
 var power_ups_enabled := true
+
+## Alle Arenen. Neue Arena: Szene mit arena.gd bauen und hier eintragen.
+const ARENAS: Array[Dictionary] = [
+	{"name": "Dohyō", "scene": "res://scenes/arena.tscn"},
+	{"name": "Eisscholle", "scene": "res://scenes/arena_ice.tscn"},
+]
+## Index in ARENAS, oder -1 für eine zufällige Arena pro Match.
+var arena_choice := 0
+
+
+func arena_choice_name() -> String:
+	return "Zufall" if arena_choice < 0 else ARENAS[arena_choice]["name"]
+
+
+## Szenenpfad der Arena für ein neues Match (Zufall wird hier ausgewürfelt).
+func pick_arena_scene() -> String:
+	var index := arena_choice if arena_choice >= 0 else randi() % ARENAS.size()
+	return ARENAS[index]["scene"]

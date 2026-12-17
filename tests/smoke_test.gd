@@ -8,7 +8,8 @@ extends Node
 ##
 ## Aufruf (im Projektordner):
 ##   godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
-## Umgebungsvariable SMOKE_PLAYERS=2..4 wählt die Spielerzahl. Exit-Code 0 = bestanden.
+## Umgebungsvariablen: SMOKE_PLAYERS=2..4 wählt die Spielerzahl,
+## SMOKE_ARENA=0/1 die Arena (Index in GameSettings.ARENAS). Exit-Code 0 = bestanden.
 
 const TIMEOUT := 60.0
 const STATE_COUNTDOWN := 0
@@ -28,6 +29,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var players := OS.get_environment("SMOKE_PLAYERS")
 	GameSettings.player_count = int(players) if players.is_valid_int() else 2
+	var arena := OS.get_environment("SMOKE_ARENA")
+	GameSettings.arena_choice = int(arena) if arena.is_valid_int() else 0
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	print("Smoke-Test: %d Spieler, %d Kameras" % [_main.players.size(), _main.cameras.size()])

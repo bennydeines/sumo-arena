@@ -34,15 +34,16 @@ project.godot          Projekteinstellungen (Jolt-Physik, Physik-Interpolation, 
 scenes/
   menu.tscn            Hauptmenü (Arena im Hintergrund, kreisende Kamera)
   main.tscn            Das Spiel: Arena + Spielablauf
-  arena.tscn           Plattform, Licht, Himmel, Wasser  ← hier am Level basteln
+  arena.tscn           Arena „Dohyō“: Plattform, Licht, Himmel, Wasser
+  arena_ice.tscn       Arena „Eisscholle“: rutschig, Wind, Schnee
   player.tscn          Der Sumo-Ball                     ← hier Balancing-Werte einstellen
 scripts/
-  game_settings.gd     Autoload: Spielerzahl, Farben, Siege bis Turniersieg
+  game_settings.gd     Autoload: Spielerzahl, Farben, Siege, Arenen-Liste
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
   player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
   player_controls.gd   Tastatur- und Gamepad-Eingaben pro Spieler
   follow_camera.gd     Verfolgerkamera je Spieler
-  arena.gd             Plattformgröße, Schrumpfen, Startpunkte
+  arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind
   menu.gd              Menü
   sfx.gd               Autoload: Soundeffekte und Musik
   effects.gd           Partikel-Effekte (Treffer, Staub, Ring-out, Platscher, Konfetti)
@@ -54,6 +55,7 @@ tools/
 tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
   power_up_test.tscn   Test aller Power-ups ohne Grafik
+  arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
 ```
 
@@ -79,6 +81,24 @@ Siehe `_build_screens()` in `scripts/main.gd`.
   Aufschlag unten, Konfetti für den Champion.
 - **Bildschirmwackeln** pro Spieler: `add_trauma()` in `scripts/follow_camera.gd`.
   Stärke im Inspector der Kamera bzw. in den Exporten der Gruppe „Wackeln“.
+
+## Arenen
+
+Im Menü wählbar: **Dohyō**, **Eisscholle** oder **Zufall** (pro Match ausgewürfelt).
+
+| Arena | Besonderheit |
+|---|---|
+| Dohyō | Sandboden mit gutem Halt, Tageslicht |
+| Eisscholle | Rutschig: weniger Grip, kaum Bremsen, Stöße tragen weiter. Alle 10–16 s eine **Windböe**: ein Pfeil auf dem Eis und „Ein Sturm zieht auf!“ kündigen sie 1,8 s vorher an, dann drückt der Wind 3 s lang alle in Pfeilrichtung. Gegensteuern hilft, Schwergewicht auch. Nacht, Schneefall, treibende Eisschollen |
+
+Alle Arenen nutzen `scripts/arena.gd`; die Unterschiede sind Exporte am Arena-Node
+(Inspector der jeweiligen Szene): Größe, Schrumpfen, `ground_drag_factor` und
+`move_accel_factor` (Rutschigkeit), Schnee, Wind (Stärke, Abstände, Dauer).
+
+**Eigene Arena bauen:** `scenes/arena_ice.tscn` duplizieren, Materialien und Exporte
+ändern, dann in `GameSettings.ARENAS` (`scripts/game_settings.gd`) eintragen.
+Die Szene braucht die Nodes `Platform/Collision`, `Platform/Base`, `Platform/Surface`,
+`Platform/Rock` und `Water`.
 
 ## Power-ups
 
@@ -123,12 +143,14 @@ godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 
 Power-ups einzeln prüfen: `godot --headless --fixed-fps 60 res://tests/power_up_test.tscn`
 
-Mit `SMOKE_PLAYERS=4` vorab lässt sich die Spielerzahl wählen. Exit-Code 0 bedeutet bestanden.
+Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn`
+
+Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lässt sich die Spielerzahl wählen. Exit-Code 0 bedeutet bestanden.
 
 ## Ideen für die nächsten Schritte
 
 - Optionsmenü mit Lautstärkereglern
 - Echte Sumo-Figuren statt Bällen (Blender oder Kenney.nl-Modelle)
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
-- Mehrere Arenen: Eisscholle, rotierende Plattform, Plattform mit Löchern
+- Weitere Arenen: rotierende Plattform, Plattform mit Löchern, Lava mit aufsteigenden Blasen
 - Optionsmenü: Tastenbelegung, Lautstärke, Vollbild

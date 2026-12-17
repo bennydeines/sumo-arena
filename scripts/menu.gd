@@ -24,6 +24,7 @@ ZIEL
 Stoß alle Gegner von der Plattform.
 Wer zuletzt steht, gewinnt die Runde.
 Nach 20 Sekunden schrumpft die Arena!
+Auf der Eisscholle: rutschig, und Windböen!
 
 POWER-UPS (einfach hineinrollen)
   Schwergewicht: kaum wegzuschieben
@@ -36,6 +37,8 @@ var _angle := 0.0
 var _split_button: Button
 var _wins_button: Button
 var _power_ups_button: Button
+var _arena_button: Button
+var _background_arena: Node3D
 var _pad_label: Label
 
 
@@ -44,6 +47,7 @@ func _ready() -> void:
 	_camera.fov = 60.0
 	add_child(_camera)
 	_camera.current = true
+	_show_arena_background()
 	_build_ui()
 	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void:
 		_update_pad_label())
@@ -90,6 +94,9 @@ func _build_ui() -> void:
 			first_button = button
 
 	left.add_child(_spacer(12))
+	_arena_button = _make_button("")
+	_arena_button.pressed.connect(_cycle_arena)
+	left.add_child(_arena_button)
 	_split_button = _make_button("")
 	_split_button.pressed.connect(_toggle_split)
 	left.add_child(_split_button)
@@ -114,7 +121,7 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		controls_margin.add_theme_constant_override("margin_" + side, 24)
 	panel.add_child(controls_margin)
-	controls_margin.add_child(_make_label(CONTROLS_TEXT, 19, Color.WHITE))
+	controls_margin.add_child(_make_label(CONTROLS_TEXT, 17, Color.WHITE))
 
 	_update_option_buttons()
 	first_button.grab_focus()
@@ -136,12 +143,30 @@ func _cycle_wins() -> void:
 	_update_option_buttons()
 
 
+## Reihum: jede Arena, dann Zufall (-1), dann wieder die erste.
+func _cycle_arena() -> void:
+	var next := GameSettings.arena_choice + 1
+	GameSettings.arena_choice = -1 if next >= GameSettings.ARENAS.size() else next
+	_show_arena_background()
+	_update_option_buttons()
+
+
+## Zeigt die gewählte Arena hinter dem Menü (bei Zufall die erste).
+func _show_arena_background() -> void:
+	if _background_arena:
+		_background_arena.queue_free()
+	var index := maxi(GameSettings.arena_choice, 0)
+	_background_arena = load(GameSettings.ARENAS[index]["scene"]).instantiate()
+	add_child(_background_arena)
+
+
 func _toggle_power_ups() -> void:
 	GameSettings.power_ups_enabled = not GameSettings.power_ups_enabled
 	_update_option_buttons()
 
 
 func _update_option_buttons() -> void:
+	_arena_button.text = "Arena: %s" % GameSettings.arena_choice_name()
 	_split_button.text = "Splitscreen bei 2 Spielern: %s" % (
 		"oben / unten" if GameSettings.split_horizontal else "links / rechts")
 	_wins_button.text = "Siege bis zum Turniersieg: %d" % GameSettings.rounds_to_win

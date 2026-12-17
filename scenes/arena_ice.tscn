@@ -1,0 +1,172 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://scripts/arena.gd" id="1_arena"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_night"]
+sky_top_color = Color(0.04, 0.08, 0.22, 1)
+sky_horizon_color = Color(0.32, 0.45, 0.62, 1)
+ground_bottom_color = Color(0.02, 0.06, 0.14, 1)
+ground_horizon_color = Color(0.32, 0.45, 0.62, 1)
+sun_angle_max = 10.0
+
+[sub_resource type="Sky" id="Sky_night"]
+sky_material = SubResource("ProceduralSkyMaterial_night")
+
+[sub_resource type="Environment" id="Environment_ice"]
+background_mode = 2
+sky = SubResource("Sky_night")
+ambient_light_source = 3
+ambient_light_energy = 0.7
+tonemap_mode = 2
+glow_enabled = true
+fog_enabled = true
+fog_light_color = Color(0.45, 0.55, 0.7, 1)
+fog_density = 0.008
+fog_sky_affect = 0.0
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_ice"]
+friction = 0.15
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice_edge"]
+albedo_color = Color(0.3, 0.58, 0.85, 1)
+metallic = 0.1
+roughness = 0.1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice_top"]
+albedo_color = Color(0.78, 0.9, 0.98, 1)
+metallic = 0.15
+roughness = 0.05
+clearcoat_enabled = true
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice_under"]
+transparency = 1
+albedo_color = Color(0.45, 0.72, 0.92, 0.85)
+roughness = 0.1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice_line"]
+albedo_color = Color(0.2, 0.42, 0.75, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dark_water"]
+albedo_color = Color(0.02, 0.08, 0.17, 1)
+metallic = 0.3
+roughness = 0.05
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_floe"]
+albedo_color = Color(0.85, 0.93, 1, 1)
+roughness = 0.3
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_ice"]
+height = 2.0
+radius = 13.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ice_base"]
+material = SubResource("StandardMaterial3D_ice_edge")
+top_radius = 13.0
+bottom_radius = 13.0
+height = 2.0
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ice_surface"]
+material = SubResource("StandardMaterial3D_ice_top")
+top_radius = 12.4
+bottom_radius = 12.4
+height = 0.02
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ice_under"]
+material = SubResource("StandardMaterial3D_ice_under")
+top_radius = 13.0
+bottom_radius = 4.5
+height = 8.0
+radial_segments = 20
+
+[sub_resource type="BoxMesh" id="BoxMesh_ice_line"]
+material = SubResource("StandardMaterial3D_ice_line")
+size = Vector3(0.25, 0.02, 1.8)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_dark_water"]
+material = SubResource("StandardMaterial3D_dark_water")
+size = Vector2(800, 800)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_floe"]
+material = SubResource("StandardMaterial3D_floe")
+top_radius = 3.0
+bottom_radius = 3.4
+height = 0.8
+radial_segments = 7
+
+[node name="Arena" type="Node3D"]
+script = ExtResource("1_arena")
+display_name = "Eisscholle"
+start_radius = 13.0
+ground_drag_factor = 0.3
+move_accel_factor = 0.6
+snow_enabled = true
+wind_enabled = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_ice")
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.5, -0.663414, 0.55667, 0, 0.642788, 0.766044, -0.866025, -0.383022, 0.321394, 0, 20, 0)
+light_color = Color(0.8, 0.88, 1, 1)
+light_energy = 0.8
+shadow_enabled = true
+directional_shadow_max_distance = 80.0
+
+[node name="Platform" type="StaticBody3D" parent="."]
+physics_material_override = SubResource("PhysicsMaterial_ice")
+
+[node name="Collision" type="CollisionShape3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+shape = SubResource("CylinderShape3D_ice")
+
+[node name="Base" type="MeshInstance3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+mesh = SubResource("CylinderMesh_ice_base")
+
+[node name="Surface" type="MeshInstance3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.01, 0)
+mesh = SubResource("CylinderMesh_ice_surface")
+
+[node name="Rock" type="MeshInstance3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -6, 0)
+mesh = SubResource("CylinderMesh_ice_under")
+
+[node name="LineLeft" type="MeshInstance3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.03, 0)
+mesh = SubResource("BoxMesh_ice_line")
+
+[node name="LineRight" type="MeshInstance3D" parent="Platform"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.03, 0)
+mesh = SubResource("BoxMesh_ice_line")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -30, 0)
+mesh = SubResource("PlaneMesh_dark_water")
+
+[node name="Floes" type="Node3D" parent="."]
+
+[node name="Floe1" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, -29.8, 6)
+mesh = SubResource("CylinderMesh_floe")
+
+[node name="Floe2" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(1.6, 0, 0, 0, 1, 0, 0, 0, 1.6, -22, -29.8, 24)
+mesh = SubResource("CylinderMesh_floe")
+
+[node name="Floe3" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(0.7, 0, 0, 0, 1, 0, 0, 0, 0.7, -30, -29.8, -14)
+mesh = SubResource("CylinderMesh_floe")
+
+[node name="Floe4" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(1.2, 0, 0, 0, 1, 0, 0, 0, 1.2, 10, -29.8, -34)
+mesh = SubResource("CylinderMesh_floe")
+
+[node name="Floe5" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(2, 0, 0, 0, 1, 0, 0, 0, 2, 40, -29.8, -30)
+mesh = SubResource("CylinderMesh_floe")
+
+[node name="Floe6" type="MeshInstance3D" parent="Floes"]
+transform = Transform3D(0.9, 0, 0, 0, 1, 0, 0, 0, 0.9, 6, -29.8, 38)
+mesh = SubResource("CylinderMesh_floe")
