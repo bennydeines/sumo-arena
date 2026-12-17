@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Erzeugt alle Soundeffekte und die Taiko-Musik von Sumo Arena als WAV-Dateien.
+
+Alles wird synthetisch berechnet (Sinus, Rauschen, Filter): keine fremden
+Aufnahmen, also keine Lizenzfragen. Wer eigene Sounds möchte, ersetzt einfach die
+Dateien in audio/ (gleicher Dateiname), das Spiel lädt sie automatisch.
+
+Aufruf im Projektordner (braucht Python 3 und numpy: pip install numpy):
+    python tools/generate_sounds.py
+"""
+
+import wave
+from pathlib import Path
+
+import numpy as np
+
+RATE = 44100
+OUT = Path(__file__).resolve().parent.parent / "audio"
+rng = np.random.default_rng(7)
+
+
+# --- Bausteine ----------------------------------------------------------------
+
+def t_axis(seconds):
+    return np.arange(int(seconds * RATE)) / RATE
+
+
+def sweep(f_start, f_end, seconds, curve=1.0):
+    """Sinus, dessen Tonhöhe von f_start nach f_end gleitet."""
+    t = t_axis(seconds)
+    k = (t / seconds) ** curve
+    freq = f_start + (f_end - f_start) * k
+    return np.sin(2 * np.pi * np.cumsum(freq) / RATE)
+
+
+def noise(seconds):
+    return rng.uniform(-1.0, 1.0, int(seconds * RATE))
+
+
+def lowpass(signal, cutoff):
+    """Einfacher Tiefpass. cutoff: feste Frequenz oder Array pro Sample."""
+    cutoff = np.broadcast_to(np.asarray(cutoff, dtype=float), signal.shape)
+    alpha = 1.0 - np.exp(-2.0 * np.pi * cutoff / RATE)
+    out = np.empty_like(signal)
+    acc = 0.0
+    for i, (x, a) in enumerate(zip(signal, alpha)):
+        acc += a * (x - acc)
+        out[i] = acc
+    return out
+
+
+def env_exp(seconds, decay, attack=0.002):
+    """Kurzer Anstieg, dann exponentielles Abklingen (decay = Zeitkonstante in s)."""
+    t = t_axis(seconds)
+    env = np.exp(-t / decay)
+    attack_n = max(1, int(attack * RATE))
+    env[:attack_n] *= np.linspace(0, 1, attack_n)
+    return env
+
+
+def env_ad(seconds, peak_at):
+    """Steigt bis peak_at (0..1 der Länge) und fällt dann wieder auf 0."""
+    t = t_axis(seconds) / seconds
+    return np.where(t < peak_at, t / peak_at, (1 - t) / (1 - peak_at))
+
+
+def tone(freq, seconds, decay, harmonics=(1.0, 0.35, 0.15)):
+    t = t_axis(seconds)
+    wave_ = sum(a * np.sin(2 * np.pi * freq * (i + 1) * t) for i, a in enumerate(harmonics))
+    return wave_ * env_exp(seconds, decay)
+
+
+def mix(length, *parts):
+    """Legt (Startzeit, Signal)-Paare in einen Puffer der Länge length (Sekunden)."""
+    out = np.zeros(int(length * RATE))
+    for start, sig in parts:
+        i = int(start * RATE)
+        n = min(len(sig), len(out) - i)
+        out[i:i + n] += sig[:n]
+    return out
+
+
+def save(name, signal, peak=0.9):
+    signal = np.asarray(signal, dtype=float)
+    fade = min(len(signal), int(0.005 * RATE))
+    signal[-fade:] *= np.linspace(1, 0, fade)  # kein Knacksen am Ende
+    signal = signal / (np.max(np.abs(signal)) + 1e-9) * peak
+    data = (signal * 32767).astype("<i2").tobytes()
+    OUT.mkdir(exist_ok=True)
+    with wave.open(str(OUT / f"{name}.wav"), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(RATE)
+        f.writeframes(data)
+    print(f"audio/{name}.wav  {len(signal) / RATE:.2f} s")
+
+
+# --- Soundeffekte -------------------------------------------------------------
+
+def make_tick():
+    return tone(880, 0.15, 0.04)
+
+
+def make_go():
+    return tone(1046, 0.5, 0.18) + 0.8 * tone(1318, 0.5, 0.18) + 0.6 * tone(1568, 0.5, 0.18)
+
+
+def make_jump():
+    return sweep(260, 720, 0.2, curve=0.6) * env_exp(0.2, 0.08) * 0.8
+
+
+def make_dash():
+    d = 0.32
+    cutoff = 400 + 5000 * env_ad(d, 0.3)
+    return lowpass(noise(d), cutoff) * env_ad(d, 0.25) * 2.5
+
+
+def make_bump():
+    d = 0.18
+    body = sweep(140, 55, d, curve=0.5) * env_exp(d, 0.06)
+    click = lowpass(noise(d), 2500) * env_exp(d, 0.008)
+    return body + 0.5 * click
+
+
+def make_hit():
+    d = 0.45
+    body = np.tanh(2.5 * sweep(110, 38, d, curve=0.4) * env_exp(d, 0.14))
+    crack = lowpass(noise(d), 4000) * env_exp(d, 0.025)
+    return body + 0.8 * crack
+
+
+def make_fall():
+    d = 0.9
+    t = t_axis(d)
+    freq = 1300 * (0.25 ** (t / d)) * (1 + 0.02 * np.sin(2 * np.pi * 7 * t))
+    whistle = np.sin(2 * np.pi * np.cumsum(freq) / RATE)
+    return whistle * env_ad(d, 0.08) * 0.7
+
+
+def make_splash():
+    d = 0.8
+    wash = lowpass(noise(d), 1800 * env_exp(d, 0.25) + 200) * env_exp(d, 0.22, attack=0.01)
+    parts = [(0.0, wash * 3.0)]
+    for _ in range(7):  # Blubbern
+        start = rng.uniform(0.05, 0.5)
+        f = rng.uniform(500, 1200)
+        parts.append((start, sweep(f, f * 1.8, 0.06) * env_exp(0.06, 0.02) * 0.25))
+    return mix(d, *parts)
+
+
+def make_rumble():
+    d = 1.6
+    t = t_axis(d)
+    low = lowpass(lowpass(noise(d), 120), 120) * 12
+    tremolo = 0.6 + 0.4 * np.sin(2 * np.pi * 9 * t)
+    return np.tanh(low * tremolo) * env_ad(d, 0.15)
+
+
+def make_win():
+    notes = [523, 659, 784, 1046]
+    return mix(0.9, *[(i * 0.11, tone(f, 0.5, 0.15)) for i, f in enumerate(notes)])
+
+
+def make_champion():
+    melody = [(0.00, 392), (0.15, 392), (0.30, 523), (0.60, 659), (0.75, 523), (0.90, 659)]
+    parts = [(start, tone(f, 0.6, 0.2)) for start, f in melody]
+    parts += [(1.05, tone(f, 1.2, 0.45) * 0.7) for f in (523, 659, 784, 1046)]  # Schlussakkord
+    return mix(2.3, *parts)
+
+
+def make_draw():
+    return mix(0.7, (0.0, tone(392, 0.4, 0.15)), (0.22, tone(311, 0.45, 0.18)))
+
+
+# --- Musik: Taiko-Loop --------------------------------------------------------
+
+def taiko_don(d=0.6):
+    """Große Trommel."""
+    body = np.tanh(1.8 * sweep(95, 55, d, curve=0.3) * env_exp(d, 0.22))
+    skin = lowpass(noise(d), 900) * env_exp(d, 0.03)
+    return body + 0.4 * skin
+
+
+def taiko_ka(d=0.08):
+    """Schlag auf den Rand."""
+    return lowpass(noise(d), 6000) * env_exp(d, 0.012) + 0.3 * tone(1800, d, 0.01)
+
+
+def pluck(freq, d=0.9):
+    """Gezupfte Saite (Karplus-Strong), klingt entfernt nach Shamisen."""
+    n = int(d * RATE)
+    period = int(RATE / freq)
+    buf = rng.uniform(-1, 1, period)
+    out = np.empty(n)
+    for i in range(n):
+        j = i % period
+        out[i] = buf[j]
+        buf[j] = 0.498 * (buf[j] + buf[(j + 1) % period])
+    return out * env_exp(d, 0.35)
+
+
+def make_music():
+    bpm = 112
+    step = 60 / bpm / 4  # Sechzehntel
+    bars = 4
+    length = bars * 16 * step
+    # Ein Takt: D = große Trommel, K = Rand, . = Pause
+    patterns = [
+        "D...D...D.K.D...",
+        "D...D...D.KKD.K.",
+        "D...D...D.K.D...",
+        "D.K.D.K.DDK.DKKK",
+    ]
+    parts = []
+    for bar, pattern in enumerate(patterns):
+        for i, hit in enumerate(pattern):
+            start = (bar * 16 + i) * step
+            if hit == "D":
+                accent = 1.0 if i % 4 == 0 else 0.75
+                parts.append((start, taiko_don() * accent))
+            elif hit == "K":
+                parts.append((start, taiko_ka() * 0.5))
+    # Pentatonische Melodie (Miyako-bushi auf E): eine Note pro Viertel, mit Pausen
+    scale = {"E": 329.6, "F": 349.2, "A": 440.0, "B": 493.9, "C": 523.3, "e": 659.3}
+    melody = "E.A.B.C.B.A.F.E.A.B.e.C.B.A.B..."
+    for i, note in enumerate(melody):
+        if note != ".":
+            parts.append((i * 2 * step, pluck(scale[note]) * 0.35))
+    return mix(length, *parts)
+
+
+if __name__ == "__main__":
+    sounds = {
+        "tick": make_tick, "go": make_go, "jump": make_jump, "dash": make_dash,
+        "bump": make_bump, "hit": make_hit, "fall": make_fall, "splash": make_splash,
+        "rumble": make_rumble, "win": make_win, "champion": make_champion,
+        "draw": make_draw, "music_taiko": make_music,
+    }
+    for name, make in sounds.items():
+        save(name, make(), peak=0.75 if name == "music_taiko" else 0.9)

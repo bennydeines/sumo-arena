@@ -14,6 +14,9 @@ const GO_TEXT_TIME := 0.8
 const ROUND_OVER_TIME := 3.0
 const SHRINK_WARNING_TIME := 2.5
 const SCREEN_GAP := 4
+## Hitstop: So lange friert das Spiel bei einem Dash-Treffer fast ein (Sekunden).
+const HITSTOP_TIME := 0.07
+const HITSTOP_SCALE := 0.05
 
 var players: Array[SumoPlayer] = []
 var cameras: Array[FollowCamera] = []
@@ -26,6 +29,9 @@ var _round := 0
 var _match_winner: SumoPlayer = null
 var _paused := false
 var _text_before_pause := ["", "", Color.WHITE]
+var _last_countdown_number := 0
+var _shrink_announced := false
+var _hitstop_active := false
 
 var _score_labels: Array[Label] = []
 var _device_labels: Array[Label] = []
@@ -47,6 +53,7 @@ func _ready() -> void:
 	_spawn_players(count)
 	_assign_controls()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	Sfx.play_music()
 	_start_round()
 
 
@@ -58,12 +65,19 @@ func _process(delta: float) -> void:
 		State.COUNTDOWN:
 			var left := COUNTDOWN_TIME - _state_time
 			if left > 0.0:
-				_show_text(str(ceili(left)), "Runde %d" % _round)
+				var number := ceili(left)
+				if number != _last_countdown_number:
+					_last_countdown_number = number
+					_show_text(str(number), "Runde %d" % _round)
+					_pop_center_text()
+					Sfx.play(&"tick")
 			else:
 				for player in players:
 					player.start()
 				_set_state(State.PLAYING)
 				_show_text("LOS!", "")
+				_pop_center_text()
+				Sfx.play(&"go")
 		State.PLAYING:
 			_round_time += delta
 			arena.update_shrink(_round_time)
@@ -71,6 +85,11 @@ func _process(delta: float) -> void:
 				var since_shrink := _round_time - arena.shrink_delay
 				var warn := since_shrink >= 0.0 and since_shrink < SHRINK_WARNING_TIME
 				_show_text("", "Die Arena schrumpft!" if warn else "")
+				if since_shrink >= 0.0 and not _shrink_announced:
+					_shrink_announced = true
+					Sfx.play(&"rumble")
+					for camera in cameras:
+						camera.add_trauma(0.45)
 			_check_round_end()
 		State.ROUND_OVER:
 			if _state_time >= ROUND_OVER_TIME:
@@ -115,6 +134,8 @@ func _start_round() -> void:
 	for camera in cameras:
 		camera.snap()
 	_round_time = 0.0
+	_last_countdown_number = 0
+	_shrink_announced = false
 	_set_state(State.COUNTDOWN)
 
 
@@ -129,12 +150,16 @@ func _check_round_end() -> void:
 	_set_state(State.ROUND_OVER)
 	if alive.is_empty():
 		_show_text("Unentschieden!", _score_line())
+		_pop_center_text()
+		Sfx.play(&"draw")
 		return
 	var winner := alive[0]
 	scores[winner.player_index] += 1
 	if scores[winner.player_index] >= GameSettings.rounds_to_win:
 		_match_winner = winner
 	_show_text("Spieler %d gewinnt die Runde!" % (winner.player_index + 1), _score_line(), winner.color)
+	_pop_center_text()
+	Sfx.play(&"win")
 
 
 func _show_match_over() -> void:
@@ -143,6 +168,10 @@ func _show_match_over() -> void:
 		"Spieler %d ist Sumo-Champion!" % (_match_winner.player_index + 1),
 		"Enter / A: Revanche        Esc / Start: Hauptmenü",
 		_match_winner.color)
+	_pop_center_text()
+	Sfx.play(&"champion")
+	if _match_winner.alive:
+		Effects.confetti(self, _match_winner.global_position + Vector3.UP)
 
 
 func _restart_match() -> void:
@@ -180,6 +209,7 @@ func _set_paused(paused: bool) -> void:
 
 func _go_to_menu() -> void:
 	get_tree().paused = false
+	Engine.time_scale = 1.0
 	get_tree().change_scene_to_file(MENU_SCENE)
 
 
@@ -194,6 +224,10 @@ func _spawn_players(count: int) -> void:
 		player.setup(i, GameSettings.PLAYER_COLORS[i])
 		player.camera = cameras[i]
 		cameras[i].target = player
+		player.jumped.connect(_on_player_jumped)
+		player.dashed.connect(_on_player_dashed)
+		player.bumped.connect(_on_player_bumped)
+		player.eliminated.connect(_on_player_eliminated)
 		players.append(player)
 		scores.append(0)
 
@@ -211,6 +245,76 @@ func _assign_controls() -> void:
 			controls.joypad = pads[slot]
 		players[i].controls = controls
 		_device_labels[i].text = controls.describe()
+
+
+# --- Rückmeldung: Sound, Partikel, Wackeln -----------------------------------
+
+func _on_player_jumped(player: SumoPlayer) -> void:
+	Sfx.play(&"jump", -4.0, 1.0, 0.1)
+	Effects.dust(self, player.global_position + Vector3.DOWN * 0.9)
+
+
+func _on_player_dashed(player: SumoPlayer) -> void:
+	Sfx.play(&"dash", -2.0, 1.0, 0.1)
+	Effects.dust(self, player.global_position + Vector3.DOWN * 0.9)
+	_camera_of(player).add_trauma(0.12)
+
+
+func _on_player_bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_dash: bool) -> void:
+	var contact := (attacker.global_position + victim.global_position) / 2.0
+	if was_dash:
+		Sfx.play(&"hit", 0.0, 1.0, 0.08)
+		Effects.impact(self, contact, attacker.color, true)
+		_camera_of(victim).add_trauma(0.6)
+		_camera_of(attacker).add_trauma(0.35)
+		_hitstop()
+	else:
+		# Leise bei sanften, laut bei harten Stößen.
+		var volume := remap(clampf(strength, 1.0, 5.0), 1.0, 5.0, -14.0, -2.0)
+		Sfx.play(&"bump", volume, 1.0, 0.15)
+		Effects.impact(self, contact, attacker.color, false)
+		_camera_of(victim).add_trauma(clampf(strength * 0.05, 0.05, 0.25))
+
+
+func _on_player_eliminated(player: SumoPlayer) -> void:
+	var position := player.global_position
+	Sfx.play(&"fall")
+	Effects.ring_out(self, position, player.color)
+	_camera_of(player).add_trauma(0.7)
+	_schedule_splash(position, player.linear_velocity)
+
+
+## Platscher, wenn der Ball unten im Wasser ankommt. Die Flugzeit wird aus Höhe
+## und Geschwindigkeit berechnet (freier Fall), der Ball selbst ist schon weg.
+func _schedule_splash(position: Vector3, velocity: Vector3) -> void:
+	var gravity := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	var height := position.y - arena.water_height
+	if height <= 0.0:
+		return
+	var down_speed := maxf(-velocity.y, 0.0)
+	var fall_time := (-down_speed + sqrt(down_speed * down_speed + 2.0 * gravity * height)) / gravity
+	var landing := position + Vector3(velocity.x, 0.0, velocity.z) * fall_time
+	landing.y = arena.water_height
+	await get_tree().create_timer(fall_time, false).timeout
+	Effects.splash(self, landing)
+	Sfx.play(&"splash", -3.0, 1.0, 0.1)
+
+
+## Hitstop: Das Spiel steht für einen Sekundenbruchteil fast still. Das macht
+## Treffer spürbar wuchtiger.
+func _hitstop() -> void:
+	if _hitstop_active:
+		return
+	_hitstop_active = true
+	Engine.time_scale = HITSTOP_SCALE
+	# Der Timer ignoriert die Zeitlupe (letzter Parameter), sonst dauerte er 20-mal länger.
+	await get_tree().create_timer(HITSTOP_TIME, true, false, true).timeout
+	Engine.time_scale = 1.0
+	_hitstop_active = false
+
+
+func _camera_of(player: SumoPlayer) -> FollowCamera:
+	return cameras[player.player_index]
 
 
 func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
@@ -317,6 +421,15 @@ func _update_hud() -> void:
 		_score_labels[i].text = "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
 		_dash_bars[i].value = player.get_dash_charge()
 		_out_labels[i].visible = not player.alive
+
+
+## Lässt den großen Text kurz aufploppen.
+func _pop_center_text() -> void:
+	_center_label.pivot_offset = _center_label.size / 2.0
+	_center_label.scale = Vector2.ONE * 1.5
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_center_label, "scale", Vector2.ONE, 0.3)
 
 
 func _show_text(center: String, hint: String, color: Color = Color.WHITE) -> void:

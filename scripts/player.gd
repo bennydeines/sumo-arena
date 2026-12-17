@@ -5,6 +5,10 @@ extends RigidBody3D
 ## Alle Balancing-Werte sind @export: In der player.tscn im Inspector anpassen.
 
 signal eliminated(player: SumoPlayer)
+signal jumped(player: SumoPlayer)
+signal dashed(player: SumoPlayer)
+## Wir haben einen Gegner gerammt. strength = Stoß in m/s, was_dash = Dash-Treffer.
+signal bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_dash: bool)
 
 @export_group("Bewegung")
 ## Beschleunigung am Boden (m/s²).
@@ -48,6 +52,7 @@ var _dash_was_held := true
 var _velocity_before_step := Vector3.ZERO
 var _last_push_time := {}
 var _body_material: StandardMaterial3D
+var _dash_trail: CPUParticles3D
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _body_mesh: MeshInstance3D = $Body
@@ -81,6 +86,7 @@ func setup(index: int, player_color: Color) -> void:
 		belt.material_override = belt_material
 	_tag.text = "P%d" % (index + 1)
 	_tag.modulate = player_color.lightened(0.35)
+	_create_dash_trail(player_color)
 
 
 ## Setzt den Spieler eingefroren an den Startpunkt.
@@ -150,6 +156,7 @@ func _physics_process(delta: float) -> void:
 	var jump_held := controls.is_jump_held()
 	if jump_held and not _jump_was_held and grounded:
 		linear_velocity.y = jump_velocity
+		jumped.emit(self)
 	_jump_was_held = jump_held
 
 	var dash_held := controls.is_dash_held()
@@ -162,6 +169,8 @@ func _process(_delta: float) -> void:
 	_update_tag()
 	if _body_material:
 		_body_material.emission_energy_multiplier = 1.2 if is_dashing() else 0.0
+	if _dash_trail:
+		_dash_trail.emitting = is_dashing() and visible
 
 
 func _dash(move_dir: Vector3) -> void:
@@ -175,6 +184,7 @@ func _dash(move_dir: Vector3) -> void:
 	linear_velocity = dir * (forward_speed + dash_speed) + Vector3.UP * velocity.y
 	_dash_time_left = dash_duration
 	_dash_cooldown_left = dash_cooldown
+	dashed.emit(self)
 
 
 func _on_body_entered(body: Node) -> void:
@@ -197,11 +207,15 @@ func _on_body_entered(body: Node) -> void:
 	var closing_speed := maxf(_velocity_before_step.dot(dir), 0.0)
 	var strength := push_base + closing_speed * push_speed_factor
 	var lift := 0.0
-	if is_dashing():
+	var was_dash := is_dashing()
+	if was_dash:
 		strength += dash_push_bonus
 		lift = 2.0
 		_dash_time_left = 0.0
 	other.receive_push(dir * strength + Vector3.UP * lift)
+	# Nur melden, wenn wir aktiv zugestoßen haben, nicht bei bloßem Anlehnen.
+	if was_dash or closing_speed > 1.5:
+		bumped.emit(self, other, strength, was_dash)
 
 
 func _eliminate() -> void:
@@ -234,6 +248,24 @@ func _camera_relative(input: Vector2) -> Vector3:
 	var forward := _camera_forward()
 	var right := forward.cross(Vector3.UP)
 	return right * input.x + forward * input.y
+
+
+## Leuchtspur hinter dem Ball während des Dashs.
+func _create_dash_trail(trail_color: Color) -> void:
+	_dash_trail = CPUParticles3D.new()
+	_dash_trail.amount = 48
+	_dash_trail.lifetime = 0.4
+	_dash_trail.local_coords = false # Partikel bleiben in der Welt liegen
+	_dash_trail.emitting = false
+	_dash_trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_dash_trail.emission_sphere_radius = _radius * 0.6
+	_dash_trail.gravity = Vector3.ZERO
+	_dash_trail.initial_velocity_max = 0.5
+	_dash_trail.scale_amount_min = 0.3
+	_dash_trail.scale_amount_max = 0.6
+	_dash_trail.scale_amount_curve = Effects.shrink_curve()
+	_dash_trail.mesh = Effects.particle_mesh(trail_color, true, 0.6)
+	add_child(_dash_trail)
 
 
 func _update_tag() -> void:

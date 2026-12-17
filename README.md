@@ -44,6 +44,11 @@ scripts/
   follow_camera.gd     Verfolgerkamera je Spieler
   arena.gd             Plattformgröße, Schrumpfen, Startpunkte
   menu.gd              Menü
+  sfx.gd               Autoload: Soundeffekte und Musik
+  effects.gd           Partikel-Effekte (Treffer, Staub, Ring-out, Platscher, Konfetti)
+audio/                 Soundeffekte und Musik (WAV)
+tools/
+  generate_sounds.py   Erzeugt alle Sounds neu
 tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
@@ -56,6 +61,21 @@ SubViewports bekommen dieselbe `world_3d` wie die Arena. Dadurch wird dieselbe
 Szene mehrmals aus verschiedenen Blickwinkeln gerendert. Die Bildschirmaufteilung
 übernimmt ein `GridContainer`. Bei 3 Spielern zeigt das vierte Feld eine Übersicht.
 Siehe `_build_screens()` in `scripts/main.gd`.
+
+## Sounds und Effekte
+
+- **Sounds** liegen in `audio/` und werden von `tools/generate_sounds.py` synthetisch
+  erzeugt (keine fremden Aufnahmen, keine Lizenzfragen). Eigene Sounds: Datei mit
+  demselben Namen ersetzen. Neu erzeugen: `python tools/generate_sounds.py` (braucht numpy).
+- **Musik**: ein Taiko-Trommel-Loop (`audio/music_taiko.wav`).
+- **Lautstärke**: Im Editor unten der Reiter „Audio“ hat die Busse `SFX` und `Music`.
+- `scripts/sfx.gd` (Autoload `Sfx`) spielt die Sounds, `scripts/effects.gd` die Partikel.
+- Was wann passiert, steht in `scripts/main.gd` im Abschnitt „Rückmeldung“:
+  Staub beim Springen und Dashen, Funken und **Hitstop** (Sekundenbruchteil Zeitlupe)
+  bei Dash-Treffern, Farbexplosion und Pfeifen beim Ring-out, Wasserfontäne beim
+  Aufschlag unten, Konfetti für den Champion.
+- **Bildschirmwackeln** pro Spieler: `add_trauma()` in `scripts/follow_camera.gd`.
+  Stärke im Inspector der Kamera bzw. in den Exporten der Gruppe „Wackeln“.
 
 ## Balancing
 
@@ -81,8 +101,7 @@ Mit `SMOKE_PLAYERS=4` vorab lässt sich die Spielerzahl wählen. Exit-Code 0 bed
 
 ## Ideen für die nächsten Schritte
 
-- Sounds: Aufprall, Dash, Platschen beim Runterfallen, Jubel (z. B. mit jsfxr oder von freesound.org)
-- Partikel beim Dash und Aufprall, Bildschirmwackeln bei harten Treffern
+- Optionsmenü mit Lautstärkereglern
 - Echte Sumo-Figuren statt Bällen (Blender oder Kenney.nl-Modelle)
 - Power-ups: Schwergewicht (mehr Masse), Riesenwuchs, Eisboden, Magnet
 - Mehrere Arenen: Eisscholle, rotierende Plattform, Plattform mit Löchern

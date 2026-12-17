@@ -41,6 +41,7 @@ func _ready() -> void:
 	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void:
 		_update_pad_label())
 	_update_pad_label()
+	Sfx.play_music()
 
 
 func _process(delta: float) -> void:
@@ -142,6 +143,8 @@ func _make_button(text: String) -> Button:
 	button.custom_minimum_size = Vector2(500, 52)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.add_theme_font_size_override("font_size", 24)
+	button.pressed.connect(Sfx.play.bind(&"tick"))
+	button.focus_entered.connect(Sfx.play.bind(&"tick", -16.0, 1.5))
 	return button
 
 

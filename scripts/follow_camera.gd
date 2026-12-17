@@ -25,6 +25,14 @@ extends Camera3D
 ## sonst entsteht ein extremer Weitwinkel.
 @export var fov_16_9 := 60.0
 
+@export_group("Wackeln")
+## Größte Verschiebung beim Wackeln (Meter).
+@export var shake_max_offset := 0.5
+## Größtes Kippen beim Wackeln (Grad).
+@export var shake_max_roll := 4.0
+## Wie schnell das Wackeln abklingt (Trauma pro Sekunde).
+@export var shake_decay := 1.8
+
 var target: SumoPlayer
 var arena_center := Vector3.ZERO
 
@@ -32,11 +40,17 @@ var _yaw := 0.0
 var _base_yaw := 0.0
 var _manual_offset := 0.0
 var _idle_time := 0.0
+## 0 = ruhig, 1 = maximales Wackeln. Die Stärke wächst quadratisch mit dem Trauma.
+var _trauma := 0.0
+var _shake_time := 0.0
+var _noise := FastNoiseLite.new()
 
 
 func _ready() -> void:
 	# Die Kamera bewegt sich in _process; die Bälle werden dafür interpoliert.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_noise.seed = randi()
+	_noise.frequency = 0.6
 	get_viewport().size_changed.connect(_fit_fov_to_aspect)
 	_fit_fov_to_aspect()
 
@@ -53,10 +67,16 @@ func _fit_fov_to_aspect() -> void:
 		fov = fov_16_9
 
 
+## Lässt die Kamera wackeln. amount 0.2 = leicht, 0.5 = kräftig, 1.0 = maximal.
+func add_trauma(amount: float) -> void:
+	_trauma = minf(_trauma + amount, 1.0)
+
+
 ## Springt ohne Glättung an die Zielposition, z. B. beim Rundenstart.
 func snap() -> void:
 	_manual_offset = 0.0
 	_idle_time = 0.0
+	_trauma = 0.0
 	_update(0.0, true)
 
 
@@ -81,6 +101,22 @@ func _update(delta: float, instant: bool) -> void:
 	var weight := 1.0 if instant else 1.0 - exp(-follow_sharpness * delta)
 	global_position = global_position.lerp(desired, weight)
 	look_at(focus, Vector3.UP)
+	_apply_shake(delta)
+
+
+func _apply_shake(delta: float) -> void:
+	if _trauma <= 0.0:
+		h_offset = 0.0
+		v_offset = 0.0
+		return
+	_shake_time += delta * 30.0
+	var strength := _trauma * _trauma
+	h_offset = shake_max_offset * strength * _noise.get_noise_2d(_shake_time, 0.0)
+	v_offset = shake_max_offset * strength * _noise.get_noise_2d(0.0, _shake_time)
+	# look_at setzt die Drehung jedes Bild neu, das Kippen summiert sich also nicht.
+	rotate_object_local(Vector3.FORWARD,
+		deg_to_rad(shake_max_roll) * strength * _noise.get_noise_2d(_shake_time, 50.0))
+	_trauma = maxf(_trauma - shake_decay * delta, 0.0)
 
 
 func _update_yaw(delta: float, focus: Vector3, instant: bool) -> void:

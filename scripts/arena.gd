@@ -14,6 +14,10 @@ extends Node3D
 @export var spawn_height := 1.2
 
 var radius := 0.0
+## Höhe der Wasseroberfläche unter der Arena (für den Platsch-Effekt).
+var water_height: float:
+	get:
+		return $Water.global_position.y
 
 @onready var _shape: CylinderShape3D = $Platform/Collision.shape
 @onready var _base: CylinderMesh = $Platform/Base.mesh

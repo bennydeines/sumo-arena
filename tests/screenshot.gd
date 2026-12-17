@@ -6,6 +6,7 @@ extends Node
 ##   SHOT_PLAYERS = 2..4 (Standard: 2)
 ##   SHOT_PATH    = Zieldatei (Standard: user://screenshot.png)
 ##   SHOT_TIME    = Sekunden bis zum Foto (Standard: 5)
+##   SHOT_DASH    = 1: Spieler 1 dasht nach 3,6 s
 
 var _time := 0.0
 var _shot_time := 5.0
@@ -36,6 +37,12 @@ func _process(delta: float) -> void:
 		event.physical_keycode = KEY_W
 		event.pressed = _time < 4.2
 		Input.parse_input_event(event)
+		# SHOT_DASH=1: Spieler 1 dasht kurz nach dem Losrollen.
+		if OS.get_environment("SHOT_DASH") == "1":
+			var dash := InputEventKey.new()
+			dash.physical_keycode = KEY_SHIFT
+			dash.pressed = _time > 3.6 and _time < 3.7
+			Input.parse_input_event(dash)
 	if _time >= _shot_time:
 		set_process(false)
 		await RenderingServer.frame_post_draw
