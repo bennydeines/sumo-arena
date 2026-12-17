@@ -25,7 +25,10 @@ const SHOCKWAVE_PUSH_NEAR := 15.0
 const SHOCKWAVE_PUSH_FAR := 5.0
 
 var players: Array[SumoPlayer] = []
+## Eine Kamera pro Mensch (plus Übersicht bei 3 Menschen). Computer haben keine.
 var cameras: Array[FollowCamera] = []
+## Die ersten human_count Spieler sind Menschen, die übrigen Computergegner.
+var human_count := 2
 var scores: Array[int] = []
 
 var _state := State.COUNTDOWN
@@ -47,6 +50,8 @@ var _dash_bars: Array[ProgressBar] = []
 var _grab_bars: Array[ProgressBar] = []
 var _out_labels: Array[Label] = []
 var _power_labels: Array[Label] = []
+var _hud_boxes: Array[Control] = []
+var _cpu_column: VBoxContainer
 var _spawner: PowerUpSpawner
 var _center_label: Label
 var _hint_label: Label
@@ -65,10 +70,12 @@ func _ready() -> void:
 	arena.wind_started.connect(_on_wind_started)
 	arena.obstacle_hit.connect(_on_obstacle_hit)
 	var count := clampi(GameSettings.player_count, GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS)
-	_build_screens(count)
-	_build_overlay()
+	human_count = count - GameSettings.cpu_players_for(count)
+	_build_screens(human_count)
+	_build_overlay(count)
 	_spawn_players(count)
 	_create_power_up_spawner()
+	_create_cpu_controls()
 	_assign_controls()
 	# Shader jetzt übersetzen statt beim ersten Dash (sonst kurzer Hänger).
 	ShaderWarmup.start(self, arena)
@@ -126,8 +133,15 @@ func _process(delta: float) -> void:
 	_update_hud()
 
 
-func _physics_process(_delta: float) -> void:
-	if arena.wind == Vector3.ZERO or _paused:
+func _physics_process(delta: float) -> void:
+	if _paused:
+		return
+	# Computergegner denken vor der Physik der Spieler (Eltern laufen vor Kindern).
+	for player in players:
+		var cpu := player.controls as CpuControls
+		if cpu != null:
+			cpu.think(delta)
+	if arena.wind == Vector3.ZERO:
 		return
 	for player in players:
 		if player.alive and not player.freeze:
@@ -197,7 +211,7 @@ func _check_round_end() -> void:
 	scores[winner.player_index] += 1
 	if scores[winner.player_index] >= GameSettings.rounds_to_win:
 		_match_winner = winner
-	_show_text("Spieler %d gewinnt die Runde!" % (winner.player_index + 1), _score_line(), winner.color)
+	_show_text("%s gewinnt die Runde!" % _player_name(winner), _score_line(), winner.color)
 	_pop_center_text()
 	Sfx.play(&"win")
 
@@ -205,7 +219,7 @@ func _check_round_end() -> void:
 func _show_match_over() -> void:
 	_set_state(State.MATCH_OVER)
 	_show_text(
-		"Spieler %d ist Sumo-Champion!" % (_match_winner.player_index + 1),
+		"%s ist Sumo-Champion!" % _player_name(_match_winner),
 		"Enter / A: Revanche        Esc / Start: Hauptmenü",
 		_match_winner.color)
 	_pop_center_text()
@@ -225,6 +239,12 @@ func _restart_match() -> void:
 func _set_state(state: State) -> void:
 	_state = state
 	_state_time = 0.0
+
+
+func _player_name(player: SumoPlayer) -> String:
+	if player.player_index >= human_count:
+		return "Computer P%d" % (player.player_index + 1)
+	return "Spieler %d" % (player.player_index + 1)
 
 
 func _score_line() -> String:
@@ -282,11 +302,12 @@ func _spawn_players(count: int) -> void:
 		player.name = "Player%d" % (i + 1)
 		player.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(player)
-		player.setup(i, GameSettings.PLAYER_COLORS[i])
+		player.setup(i, GameSettings.PLAYER_COLORS[i], i >= human_count)
 		player.ground_drag_factor = arena.ground_drag_factor
 		player.move_accel_factor = arena.move_accel_factor
-		player.camera = cameras[i]
-		cameras[i].target = player
+		if i < human_count:
+			player.camera = cameras[i]
+			cameras[i].target = player
 		player.jumped.connect(_on_player_jumped)
 		player.dashed.connect(_on_player_dashed)
 		player.bumped.connect(_on_player_bumped)
@@ -310,11 +331,21 @@ func _create_power_up_spawner() -> void:
 	_spawner.expired.connect(_on_power_up_expired)
 
 
-## Eingabegeräte nach der Auswahl in den Optionen verteilen (siehe PlayerControls.for_players).
-## Läuft neu, wenn ein Controller ein- oder ausgesteckt wird oder die Optionen zugehen.
+## Computergegner: steuern die letzten Spieler, behalten ihr Gehirn das ganze Match.
+func _create_cpu_controls() -> void:
+	for i in range(human_count, players.size()):
+		var cpu := CpuControls.new(GameSettings.cpu_difficulty)
+		cpu.setup(players[i], players, arena, _spawner)
+		players[i].controls = cpu
+		_device_labels[i].text = cpu.describe()
+
+
+## Eingabegeräte der Menschen nach der Auswahl in den Optionen verteilen
+## (siehe PlayerControls.for_players). Läuft neu, wenn ein Controller ein- oder
+## ausgesteckt wird oder die Optionen zugehen.
 func _assign_controls() -> void:
-	var all_controls := PlayerControls.for_players(players.size())
-	for i in players.size():
+	var all_controls := PlayerControls.for_players(human_count)
+	for i in human_count:
 		players[i].controls = all_controls[i]
 		_device_labels[i].text = all_controls[i].describe()
 
@@ -329,7 +360,7 @@ func _on_player_jumped(player: SumoPlayer) -> void:
 func _on_player_dashed(player: SumoPlayer) -> void:
 	Sfx.play(&"dash", -2.0, 1.0, 0.1)
 	Effects.dust(self, player.global_position + Vector3.DOWN * 0.9)
-	_camera_of(player).add_trauma(0.12)
+	_shake(player, 0.12)
 
 
 func _on_player_bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_dash: bool) -> void:
@@ -337,15 +368,15 @@ func _on_player_bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float
 	if was_dash:
 		Sfx.play(&"hit", 0.0, 1.0, 0.08)
 		Effects.impact(self, contact, attacker.color, true)
-		_camera_of(victim).add_trauma(0.6)
-		_camera_of(attacker).add_trauma(0.35)
+		_shake(victim, 0.6)
+		_shake(attacker, 0.35)
 		_hitstop()
 	else:
 		# Leise bei sanften, laut bei harten Stößen.
 		var volume := remap(clampf(strength, 1.0, 5.0), 1.0, 5.0, -14.0, -2.0)
 		Sfx.play(&"bump", volume, 1.0, 0.15)
 		Effects.impact(self, contact, attacker.color, false)
-		_camera_of(victim).add_trauma(clampf(strength * 0.05, 0.05, 0.25))
+		_shake(victim, clampf(strength * 0.05, 0.05, 0.25))
 
 
 ## Techniken: Sound, Schriftzug über dem Kopf, Wackeln.
@@ -358,8 +389,8 @@ func _on_player_technique(player: SumoPlayer, kind: StringName, other: SumoPlaye
 			Sfx.play(&"throw", 0.0, 1.0, 0.08)
 			Effects.impact(self, other.global_position, player.color, true)
 			Effects.popup_text(self, head, "Wurf!", player.color.lightened(0.4), true)
-			_camera_of(other).add_trauma(0.6)
-			_camera_of(player).add_trauma(0.3)
+			_shake(other, 0.6)
+			_shake(player, 0.3)
 			_hitstop()
 		&"whiff":
 			Effects.popup_text(self, head, "daneben", Color(0.75, 0.75, 0.75))
@@ -370,19 +401,19 @@ func _on_player_technique(player: SumoPlayer, kind: StringName, other: SumoPlaye
 			Sfx.play(&"block", -2.0, 1.0, 0.08)
 			Effects.impact(self, (player.global_position + other.global_position) / 2.0, Color.WHITE, false)
 			Effects.popup_text(self, head, "Gestemmt!", Color(0.85, 0.9, 1.0))
-			_camera_of(player).add_trauma(0.2)
+			_shake(player, 0.2)
 		&"counter":
 			Sfx.play(&"block", 0.0, 0.8)
 			Sfx.play(&"hit", -2.0, 1.1, 0.05)
 			Effects.impact(self, (player.global_position + other.global_position) / 2.0, player.color, true)
 			Effects.popup_text(self, head, "Konter!", Color(1.0, 0.85, 0.3), true)
-			_camera_of(other).add_trauma(0.6)
-			_camera_of(player).add_trauma(0.3)
+			_shake(other, 0.6)
+			_shake(player, 0.3)
 			_hitstop()
 		&"tachiai":
 			Sfx.play(&"tachiai")
 			Effects.popup_text(self, head, "Tachi-ai!", Color(1.0, 0.85, 0.3))
-			_camera_of(player).add_trauma(0.25)
+			_shake(player, 0.25)
 		&"false_start":
 			Sfx.play(&"foul")
 			Effects.popup_text(self, head, "Fehlstart!", Color(1.0, 0.35, 0.3))
@@ -394,14 +425,14 @@ func _on_player_technique(player: SumoPlayer, kind: StringName, other: SumoPlaye
 ## Ein Hindernis (Prallpolster, Balken ...) hat einen Ringer getroffen.
 func _on_obstacle_hit(player: SumoPlayer, at: Vector3, strength: float) -> void:
 	Effects.impact(self, at, Color(1.0, 0.9, 0.6), strength > 6.0)
-	_camera_of(player).add_trauma(clampf(strength * 0.06, 0.15, 0.55))
+	_shake(player, clampf(strength * 0.06, 0.15, 0.55))
 
 
 func _on_player_eliminated(player: SumoPlayer) -> void:
 	var position := player.global_position
 	Sfx.play(&"fall")
 	Effects.ring_out(self, position, player.color)
-	_camera_of(player).add_trauma(0.7)
+	_shake(player, 0.7)
 	_schedule_splash(position, player.linear_velocity)
 
 
@@ -417,7 +448,7 @@ func _on_power_up_expired(at: Vector3) -> void:
 func _on_power_up_collected(kind: PowerUp.Kind, player: SumoPlayer, at: Vector3) -> void:
 	Sfx.play(&"powerup")
 	Effects.sparkle(self, at, PowerUp.kind_color(kind))
-	_camera_of(player).add_trauma(0.15)
+	_shake(player, 0.15)
 	if kind == PowerUp.Kind.SHOCKWAVE:
 		_shockwave(player)
 	else:
@@ -443,7 +474,7 @@ func _shockwave(source: SumoPlayer) -> void:
 	var center := source.global_position
 	Sfx.play(&"shockwave")
 	Effects.shockwave_ring(self, center, PowerUp.kind_color(PowerUp.Kind.SHOCKWAVE), SHOCKWAVE_RADIUS)
-	_camera_of(source).add_trauma(0.3)
+	_shake(source, 0.3)
 	for other in players:
 		if other == source or not other.alive:
 			continue
@@ -455,7 +486,7 @@ func _shockwave(source: SumoPlayer) -> void:
 		var direction := offset / distance if distance > 0.01 else Vector3.RIGHT
 		var strength := lerpf(SHOCKWAVE_PUSH_NEAR, SHOCKWAVE_PUSH_FAR, distance / SHOCKWAVE_RADIUS)
 		other.receive_push(direction * strength + Vector3.UP * 3.0)
-		_camera_of(other).add_trauma(0.55)
+		_shake(other, 0.55)
 	_hitstop()
 
 
@@ -488,8 +519,11 @@ func _hitstop() -> void:
 	_hitstop_active = false
 
 
-func _camera_of(player: SumoPlayer) -> FollowCamera:
-	return cameras[player.player_index]
+## Bildschirmwackeln für diesen Spieler (Computergegner haben keine Kamera).
+func _shake(player: SumoPlayer, amount: float) -> void:
+	var camera := player.camera as FollowCamera
+	if camera != null:
+		camera.add_trauma(amount)
 
 
 func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
@@ -505,7 +539,7 @@ func _build_screens(count: int) -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var grid := GridContainer.new()
-	grid.columns = 1 if count == 2 and GameSettings.split_horizontal else 2
+	grid.columns = 1 if count == 1 or count == 2 and GameSettings.split_horizontal else 2
 	grid.add_theme_constant_override("h_separation", SCREEN_GAP)
 	grid.add_theme_constant_override("v_separation", SCREEN_GAP)
 	add_child(grid)
@@ -537,20 +571,26 @@ func _build_screens(count: int) -> void:
 		cameras.append(camera)
 
 		if i < count:
-			_add_player_hud(cell, i)
+			_add_player_hud(cell, i, false)
 
 
-func _add_player_hud(cell: Control, index: int) -> void:
+## Anzeige oben links im eigenen Bild. Computergegner (is_cpu) bekommen eine
+## kleinere Anzeige in der Spalte oben rechts und kein großes "AUSGESCHIEDEN".
+func _add_player_hud(parent: Control, index: int, is_cpu: bool) -> void:
 	var color: Color = GameSettings.PLAYER_COLORS[index]
 	var box := VBoxContainer.new()
-	box.position = Vector2(16, 10)
-	cell.add_child(box)
+	if is_cpu:
+		box.add_theme_constant_override("separation", 0)
+	else:
+		box.position = Vector2(16, 10)
+	parent.add_child(box)
+	_hud_boxes.append(box)
 
-	var score_label := _make_label(30, color)
+	var score_label := _make_label(22 if is_cpu else 30, color)
 	box.add_child(score_label)
 	_score_labels.append(score_label)
 
-	var device_label := _make_label(16, Color(1, 1, 1, 0.75))
+	var device_label := _make_label(14 if is_cpu else 16, Color(1, 1, 1, 0.75))
 	box.add_child(device_label)
 	_device_labels.append(device_label)
 
@@ -571,24 +611,39 @@ func _add_player_hud(cell: Control, index: int) -> void:
 	box.add_child(grab_bar)
 	_grab_bars.append(grab_bar)
 
-	var out_label := _make_label(44, Color.WHITE)
-	out_label.text = "AUSGESCHIEDEN"
-	out_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	out_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	out_label.visible = false
-	cell.add_child(out_label)
-	out_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_out_labels.append(out_label)
+	if is_cpu:
+		_out_labels.append(null)
+	else:
+		var out_label := _make_label(44, Color.WHITE)
+		out_label.text = "AUSGESCHIEDEN"
+		out_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		out_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		out_label.visible = false
+		parent.add_child(out_label)
+		out_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_out_labels.append(out_label)
 
-	var power_label := _make_label(22, Color.WHITE)
+	var power_label := _make_label(18 if is_cpu else 22, Color.WHITE)
 	box.add_child(power_label)
 	_power_labels.append(power_label)
 
 
-func _build_overlay() -> void:
+func _build_overlay(count: int) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	add_child(layer)
+
+	if count > human_count:
+		_cpu_column = VBoxContainer.new()
+		_cpu_column.add_theme_constant_override("separation", 10)
+		layer.add_child(_cpu_column)
+		_cpu_column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		_cpu_column.offset_left = -230
+		_cpu_column.offset_top = 10
+		_cpu_column.offset_right = -16
+		_cpu_column.grow_horizontal = Control.GROW_DIRECTION_BEGIN # wird breiter nach links, nicht aus dem Bild
+		for i in range(human_count, count):
+			_add_player_hud(_cpu_column, i, true)
 
 	_center_label = _make_label(64, Color.WHITE)
 	_center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -608,13 +663,17 @@ func _build_overlay() -> void:
 func _update_hud() -> void:
 	for i in players.size():
 		var player := players[i]
-		var score_text := "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
+		var score_text := "%s%d   Siege %d/%d" % [
+			"CPU " if i >= human_count else "P", i + 1, scores[i], GameSettings.rounds_to_win]
 		if player.fatigue > 0.001:
 			score_text += "   +%d %%" % roundi(player.fatigue * 100.0)
 		_score_labels[i].text = score_text
 		_dash_bars[i].value = player.get_dash_charge()
 		_grab_bars[i].value = player.get_grab_charge()
-		_out_labels[i].visible = not player.alive
+		if _out_labels[i] != null:
+			_out_labels[i].visible = not player.alive
+		else:
+			_hud_boxes[i].modulate.a = 1.0 if player.alive else 0.35
 		var power_label := _power_labels[i]
 		if player.alive and player.power_kind != PowerUp.Kind.NONE:
 			power_label.text = "%s  %d s" % [PowerUp.kind_name(player.power_kind), ceili(player.power_time_left)]

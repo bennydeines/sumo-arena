@@ -52,7 +52,7 @@ Techniken bilden ein **Schere-Stein-Papier**, man muss den Gegner lesen.
 |---|---|---|
 | **Tachi-ai** (Startangriff) | Dash genau bei „LOS!“ (bis 0,35 s danach) | Dash 40 % schneller und länger. Wer in den letzten 0,6 s *vor* „LOS!“ dasht, macht einen **Fehlstart** und steht 0,8 s benommen da. |
 | **Wurf** (Uwatenage) | Packen, wenn ein Gegner direkt vor dir steht | Kurzes Ausholen (0,22 s), dann fliegt der Gegner in die Richtung, die du gerade drückst: nach vorn oder zur Seite. Er ist kurz benommen. |
-| **Stemmen** | Packen, wenn niemand vor dir steht (halten) | Tief in die Knie: Stöße kommen nur zu 20 % an, aber man ist langsam und die Kraft reicht 1,5 s (weißer Balken unter dem Dash-Balken). |
+| **Stemmen** | Packen, wenn niemand vor dir steht oder gerade jemand auf dich zu dasht (halten) | Tief in die Knie: Stöße kommen nur zu 20 % an, aber man ist langsam und die Kraft reicht 1,5 s (weißer Balken unter dem Dash-Balken). |
 | **Konter** (Hatakikomi) | Erst stemmen, wenn der Dash schon unterwegs ist (bis 0,3 s vor dem Aufprall) | Der Angreifer prallt ab, fliegt selbst zurück und ist benommen. |
 | **Doppelsprung** | In der Luft nochmal springen | Einmal pro Sprung. Rettet einen, der schon über der Kante hängt. |
 | **Erschöpfung** | passiert von selbst | Jeder harte Treffer macht leichter wegzustoßen: Dash-Treffer +10 %, Wurf und Konter +15 %, bis +100 %. Steht am Namensschild und oben im HUD. Jede Runde frisch. |
@@ -117,6 +117,7 @@ scripts/
   sumo_figure.gd       Die sichtbare Sumo-Figur und ihre Animationen
   shader_warmup.gd     Übersetzt Shader beim Rundenstart (gegen Hänger mitten im Spiel)
   player_controls.gd   Tastatur- und Gamepad-Eingaben, Verteilung der Geräte
+  cpu_controls.gd      Computergegner: „drückt“ dieselben Tasten wie ein Mensch
   key_state.gd         Autoload: linke und rechte Shift-/Strg-Taste getrennt erkennen
   follow_camera.gd     Verfolgerkamera je Spieler
   arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind, Hindernisse
@@ -140,6 +141,7 @@ tests/
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
   options_test.tscn    Test der Optionen (Tastenbelegung, Geräte, geteilte Tastatur)
   technique_test.tscn  Test der Techniken (Tachi-ai, Wurf, Stemmen, Konter ...) und Hindernisse
+  cpu_test.tscn        Test der Computergegner (gewinnen, Mühle, Verteidigung)
   benchmark.tscn       Leistungsmessung: Bildzeiten, Draw Calls, Hänger
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
   closeup.tscn         Nahaufnahme der Figuren (im Editor mit F6 starten)
@@ -207,6 +209,36 @@ werden beim Schließen gespeichert, ebenso die Match-Einstellungen aus dem Haupt
 Gespeichert wird in `user://settings.cfg`, unter Windows also
 `%APPDATA%\Godot\app_userdata\Sumo Arena\settings.cfg`. Datei löschen = alles zurück auf Standard.
 Code: `scripts/game_settings.gd` (Werte, Speichern, Anwenden) und `scripts/options_menu.gd` (Oberfläche).
+
+## Computergegner
+
+Im Hauptmenü **Computer: aus/1/2/3** und **Stärke: Leicht/Mittel/Schwer** wählen. Die
+Startknöpfe zeigen dann, wie das Spiel aussieht, z. B. „Allein gegen 2 Computer“ oder
+„2 Spieler + 1 Computer“. Die Computer füllen die Plätze auf: Bei „4 Spieler“ und 2 Computern
+spielen 2 Menschen. Nur Menschen bekommen einen eigenen Bildschirm, spielst du allein, hast du
+das ganze Bild. Die Computer stehen oben rechts, mit ihren Siegen.
+
+Die Computer haben keine Sonderrechte. Sie „drücken“ dieselben Tasten wie ein Mensch
+(`CpuControls` ist ein `PlayerControls`), mit Reaktionszeit und Zielfehler. So geht ein Computer vor:
+
+- **Tachi-ai:** dasht beim „LOS!“ los (Schwer fast immer, Leicht nie).
+- **Angriff:** stellt sich zwischen Gegner und Mitte und schiebt ihn nach außen. Er greift lieber
+  einen Gegner am Rand oder einen erschöpften an.
+- **Würfe:** packt aus der Nähe und wirft Richtung Rand. Gegen Stemmen packt er gezielt.
+- **Verteidigung:** gegen einen Dash stemmt er sich (oft als Konter) oder weicht zur Seite aus
+  (Henka). Holt jemand gegen ihn aus, dasht er hinein.
+- **Vorsicht:** am Rand bremst er rechtzeitig, dasht nicht ins Leere, rettet sich mit Doppelsprung.
+- **Hindernisse:** läuft um Laternen und Trommeln herum und springt über den Mühlenbalken.
+- **Power-ups:** sammelt sie ein (ab Mittel).
+
+| Stärke | Reaktion | Abwehr | Eigenart |
+|---|---|---|---|
+| Leicht | 0,6 s | selten | ungenau, langsamer, rollt auch mal selbst hinaus |
+| Mittel | 0,32 s | manchmal | solide, nutzt Power-ups und den Tachi-ai |
+| Schwer | 0,15 s | meist | dasht oft, wirft gezielt, kontert |
+
+Gemessen in je 10 Runden: Schwer gegen Leicht 9:1, Schwer gegen Mittel 6:4, Mittel gegen
+Leicht 7:3. Die Werte stehen oben in `scripts/cpu_controls.gd` (`LEVELS`).
 
 ## Arenen
 
@@ -320,17 +352,18 @@ Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn
 
 Techniken und Hindernisse prüfen: `godot --headless --fixed-fps 60 res://tests/technique_test.tscn`
 
+Computergegner prüfen: `godot --headless --fixed-fps 60 res://tests/cpu_test.tscn`
+
 Leistung messen (braucht ein Fenster, also ohne `--headless`):
 `godot --rendering-method gl_compatibility --fixed-fps 60 res://tests/benchmark.tscn`.
 Gibt Schnitt, p95, das schlimmste Bild, Draw Calls und jeden Hänger mit dem Ereignis
 davor aus. `BENCH_PLAYERS=4` für 4 Spieler, `BENCH_TIME=20` für die Dauer in Sekunden.
 
-Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lassen sich Spielerzahl und Arena wählen. Exit-Code 0 bedeutet bestanden.
+Mit `SMOKE_PLAYERS=4` (Spielerzahl), `SMOKE_CPUS=2` (davon Computer) und `SMOKE_ARENA=1` (Eisscholle) vorab lassen sich Spielerzahl und Arena wählen. Exit-Code 0 bedeutet bestanden.
 
 ## Ideen für die nächsten Schritte
 
 - Controller-Tasten in den Optionen umbelegen
 - Modellierte Figuren aus Blender mit Gesichtsausdrücken und Kostümen
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
-- Computergegner (KI), damit man auch allein üben kann
 - Weitere Arenen: Plattform mit Löchern, Lava mit aufsteigenden Blasen

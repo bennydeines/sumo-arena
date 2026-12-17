@@ -11,6 +11,7 @@ signal settings_changed
 
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
+const CPU_DIFFICULTY_NAMES: Array[String] = ["Leicht", "Mittel", "Schwer"]
 
 const PLAYER_COLORS: Array[Color] = [
 	Color(0.92, 0.26, 0.21), # Rot
@@ -104,6 +105,10 @@ var split_horizontal := true
 var power_ups_enabled := true
 ## Index in ARENAS, oder -1 für eine zufällige Arena pro Match.
 var arena_choice := 0
+## Wie viele der Ringer der Computer steuert (immer die letzten, mindestens ein Mensch bleibt).
+var cpu_count := 0
+## Index in CPU_DIFFICULTY_NAMES (Werte dazu in cpu_controls.gd).
+var cpu_difficulty := 1
 
 # --- Optionen (im Optionsmenü), Lautstärken 0..1 ---
 var master_volume := 1.0
@@ -132,6 +137,11 @@ func _ready() -> void:
 	reset_key_bindings()
 	load_settings()
 	apply_settings()
+
+
+## Computergegner bei dieser Spielerzahl (mindestens ein Mensch spielt mit).
+func cpu_players_for(count: int) -> int:
+	return clampi(cpu_count, 0, count - 1)
 
 
 func arena_choice_name() -> String:
@@ -240,6 +250,8 @@ func save_settings() -> void:
 	config.set_value("match", "split_horizontal", split_horizontal)
 	config.set_value("match", "power_ups_enabled", power_ups_enabled)
 	config.set_value("match", "arena_choice", arena_choice)
+	config.set_value("match", "cpu_count", cpu_count)
+	config.set_value("match", "cpu_difficulty", cpu_difficulty)
 	config.set_value("audio", "master_volume", master_volume)
 	config.set_value("audio", "sfx_volume", sfx_volume)
 	config.set_value("audio", "music_volume", music_volume)
@@ -270,6 +282,8 @@ func load_settings() -> void:
 	split_horizontal = config.get_value("match", "split_horizontal", split_horizontal)
 	power_ups_enabled = config.get_value("match", "power_ups_enabled", power_ups_enabled)
 	arena_choice = clampi(config.get_value("match", "arena_choice", arena_choice), -1, ARENAS.size() - 1)
+	cpu_count = clampi(config.get_value("match", "cpu_count", cpu_count), 0, MAX_PLAYERS - 1)
+	cpu_difficulty = clampi(config.get_value("match", "cpu_difficulty", cpu_difficulty), 0, CPU_DIFFICULTY_NAMES.size() - 1)
 	master_volume = config.get_value("audio", "master_volume", master_volume)
 	sfx_volume = config.get_value("audio", "sfx_volume", sfx_volume)
 	music_volume = config.get_value("audio", "music_volume", music_volume)

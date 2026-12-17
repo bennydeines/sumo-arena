@@ -38,6 +38,9 @@ var _background_arena: Node3D
 var _options_button: Button
 var _ui_layer: CanvasLayer
 var _pad_label: Label
+var _start_buttons: Array[Button] = []
+var _cpu_button: Button
+var _difficulty_button: Button
 
 
 func _ready() -> void:
@@ -86,11 +89,19 @@ func _build_ui() -> void:
 
 	var first_button: Button
 	for count in range(GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS + 1):
-		var button := _make_button("%d Spieler" % count)
+		var button := _make_button("")
 		button.pressed.connect(_start_game.bind(count))
 		left.add_child(button)
+		_start_buttons.append(button)
 		if first_button == null:
 			first_button = button
+
+	# Computergegner: wie viele der Ringer der Computer spielt, und wie stark.
+	_cpu_button = _make_button("", true)
+	_cpu_button.pressed.connect(_cycle_cpu)
+	_difficulty_button = _make_button("", true)
+	_difficulty_button.pressed.connect(_cycle_difficulty)
+	left.add_child(_row([_cpu_button, _difficulty_button]))
 
 	left.add_child(_spacer(6))
 	_arena_button = _make_button("")
@@ -99,12 +110,11 @@ func _build_ui() -> void:
 	_split_button = _make_button("")
 	_split_button.pressed.connect(_toggle_split)
 	left.add_child(_split_button)
-	_wins_button = _make_button("")
+	_wins_button = _make_button("", true)
 	_wins_button.pressed.connect(_cycle_wins)
-	left.add_child(_wins_button)
-	_power_ups_button = _make_button("")
+	_power_ups_button = _make_button("", true)
 	_power_ups_button.pressed.connect(_toggle_power_ups)
-	left.add_child(_power_ups_button)
+	left.add_child(_row([_wins_button, _power_ups_button]))
 	_options_button = _make_button("Optionen")
 	_options_button.pressed.connect(_open_options)
 	left.add_child(_options_button)
@@ -128,6 +138,9 @@ func _build_ui() -> void:
 	controls_margin.add_child(_make_label(CONTROLS_TEXT, 17, Color.WHITE))
 
 	_update_option_buttons()
+	# Von „4 Spieler“ abwärts immer auf „Computer“ (nicht auf den Stärke-Knopf daneben).
+	var last_start := _start_buttons[-1]
+	last_start.focus_neighbor_bottom = last_start.get_path_to(_cpu_button)
 	first_button.grab_focus()
 
 
@@ -135,6 +148,18 @@ func _start_game(count: int) -> void:
 	GameSettings.player_count = count
 	GameSettings.save_settings() # Spielerzahl, Arena usw. fürs nächste Mal merken
 	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+## 0, 1, 2, 3 Computergegner (beim Start auf Spielerzahl - 1 begrenzt).
+func _cycle_cpu() -> void:
+	GameSettings.cpu_count = (GameSettings.cpu_count + 1) % GameSettings.MAX_PLAYERS
+	_update_option_buttons()
+	_update_pad_label()
+
+
+func _cycle_difficulty() -> void:
+	GameSettings.cpu_difficulty = (GameSettings.cpu_difficulty + 1) % GameSettings.CPU_DIFFICULTY_NAMES.size()
+	_update_option_buttons()
 
 
 func _toggle_split() -> void:
@@ -192,27 +217,52 @@ func _update_option_buttons() -> void:
 	_arena_button.text = "Arena: %s" % GameSettings.arena_choice_name()
 	_split_button.text = "Splitscreen bei 2 Spielern: %s" % (
 		"oben / unten" if GameSettings.split_horizontal else "links / rechts")
-	_wins_button.text = "Siege bis zum Turniersieg: %d" % GameSettings.rounds_to_win
+	_wins_button.text = "Siege: %d" % GameSettings.rounds_to_win
 	_power_ups_button.text = "Power-ups: %s" % ("an" if GameSettings.power_ups_enabled else "aus")
+	_cpu_button.text = "Computer: %s" % (str(GameSettings.cpu_count) if GameSettings.cpu_count > 0 else "aus")
+	_difficulty_button.text = "Stärke: %s" % GameSettings.CPU_DIFFICULTY_NAMES[GameSettings.cpu_difficulty]
+	_difficulty_button.disabled = GameSettings.cpu_count == 0
+	_difficulty_button.focus_mode = Control.FOCUS_NONE if _difficulty_button.disabled else Control.FOCUS_ALL
+	for i in _start_buttons.size():
+		var count := GameSettings.MIN_PLAYERS + i
+		var cpus := GameSettings.cpu_players_for(count)
+		if cpus == 0:
+			_start_buttons[i].text = "%d Spieler" % count
+		elif count - cpus == 1:
+			_start_buttons[i].text = "Allein gegen %d Computer" % cpus
+		else:
+			_start_buttons[i].text = "%d Spieler + %d Computer" % [count - cpus, cpus]
 
 
 func _update_pad_label() -> void:
 	var count := Input.get_connected_joypads().size()
 	# Vorschau der Geräteverteilung für die zuletzt gewählte Spielerzahl.
 	var parts := PackedStringArray()
-	var all_controls := PlayerControls.for_players(GameSettings.player_count)
+	var humans := GameSettings.player_count - GameSettings.cpu_players_for(GameSettings.player_count)
+	var all_controls := PlayerControls.for_players(humans)
 	for i in all_controls.size():
 		parts.append("P%d: %s" % [i + 1, all_controls[i].describe()])
+	for i in range(humans, GameSettings.player_count):
+		parts.append("P%d: Computer" % (i + 1))
 	_pad_label.text = "Erkannte Controller: %d   ·   Bei %d Spielern:\n%s" % [
 		count, GameSettings.player_count, "    ".join(parts)]
 
 
-func _make_button(text: String) -> Button:
+## Zwei halbe Knöpfe nebeneinander (spart Platz).
+func _row(buttons: Array[Button]) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for button in buttons:
+		row.add_child(button)
+	return row
+
+
+func _make_button(text: String, half := false) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(500, 46)
+	button.custom_minimum_size = Vector2(245 if half else 500, 46)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	button.add_theme_font_size_override("font_size", 24)
+	button.add_theme_font_size_override("font_size", 22 if half else 24)
 	button.pressed.connect(Sfx.play.bind(&"tick"))
 	button.focus_entered.connect(Sfx.play.bind(&"tick", -16.0, 1.5))
 	return button

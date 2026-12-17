@@ -31,6 +31,8 @@ func _ready() -> void:
 	GameSettings.player_count = int(players) if players.is_valid_int() else 2
 	var arena := OS.get_environment("SMOKE_ARENA")
 	GameSettings.arena_choice = int(arena) if arena.is_valid_int() else 0
+	var cpus := OS.get_environment("SMOKE_CPUS")
+	GameSettings.cpu_count = int(cpus) if cpus.is_valid_int() else 0
 	_main = load("res://scenes/main.tscn").instantiate()
 	add_child(_main)
 	print("Smoke-Test: %d Spieler, %d Kameras" % [_main.players.size(), _main.cameras.size()])

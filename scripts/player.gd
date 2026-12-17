@@ -5,7 +5,8 @@ extends RigidBody3D
 ## Techniken (angelehnt an echtes Sumo):
 ## - Tachi-ai: Wer direkt nach "LOS!" dasht, startet mit einem stärkeren Dash.
 ##   Wer schon vorher drückt, macht einen Fehlstart und steht kurz benommen da.
-## - Packen (Uwatenage): Steht ein Gegner direkt vor einem, packt man ihn und wirft
+## - Packen (Uwatenage): Steht ein Gegner direkt vor einem (und dasht nicht gerade
+##   auf einen zu), packt man ihn und wirft
 ##   ihn nach kurzem Ausholen in die gedrückte Richtung (nach vorn oder zur Seite).
 ## - Stemmen: Ohne Gegner vor sich stemmt man sich in den Boden: kaum zu schieben,
 ##   aber langsam, und die Kraft reicht nur kurz. Kommt ein Dash ganz am Anfang des
@@ -158,6 +159,7 @@ var _grab_cooldown_total := 1.0
 var _windup_left := 0.0
 var _throw_target: SumoPlayer
 var _throw_flash := 0.0
+var _tag_name := "P1"
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _tag: Label3D = $NameTag
@@ -179,7 +181,7 @@ func _ready() -> void:
 	_tag.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 
-func setup(index: int, player_color: Color) -> void:
+func setup(index: int, player_color: Color, is_cpu := false) -> void:
 	player_index = index
 	color = player_color
 	if _figure:
@@ -189,7 +191,8 @@ func setup(index: int, player_color: Color) -> void:
 	_figure.top_level = true
 	_figure.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_figure)
-	_tag.text = "P%d" % (index + 1)
+	_tag_name = ("CPU %d" if is_cpu else "P%d") % (index + 1)
+	_tag.text = _tag_name
 	_tag.modulate = player_color.lightened(0.35)
 	_create_dash_trail(player_color)
 
@@ -265,6 +268,15 @@ func get_grab_charge() -> float:
 
 func is_bracing() -> bool:
 	return _bracing
+
+
+func is_grounded() -> bool:
+	return _grounded
+
+
+## Wen wir gerade zum Wurf packen (während des Ausholens), sonst null.
+func get_throw_target() -> SumoPlayer:
+	return _throw_target if _windup_left > 0.0 else null
 
 
 func is_stunned() -> bool:
@@ -399,7 +411,9 @@ func _physics_process(delta: float) -> void:
 	if grab_held and not _grab_was_held and _grab_cooldown_left <= 0.0 \
 			and _windup_left <= 0.0 and not is_dashing():
 		var target := _find_grab_target()
-		if target != null:
+		# Dasht der Gegner gerade auf uns zu, wird aus Packen immer Stemmen (sonst
+		# würde der Dash das Ausholen ohnehin unterbrechen).
+		if target != null and not target.is_dashing():
 			_throw_target = target
 			_windup_left = throw_windup
 			technique.emit(self, &"windup", target)
@@ -695,7 +709,7 @@ func _update_figure() -> void:
 
 
 func _update_tag() -> void:
-	var text := "P%d" % (player_index + 1)
+	var text := _tag_name
 	if fatigue > 0.001:
 		text += "  +%d%%" % roundi(fatigue * 100.0)
 	if _tag.text != text:

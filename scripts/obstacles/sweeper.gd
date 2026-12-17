@@ -93,6 +93,20 @@ func update_round(round_time: float) -> void:
 	_speed = lerpf(speed_start, speed_end, clampf(round_time / ramp_time, 0.0, 1.0))
 
 
+## In wie vielen Sekunden einer der beiden Balkenarme an dieser Stelle vorbeifegt
+## (INF, wenn er dort nie hinkommt oder steht). Für die Computergegner.
+func time_until_sweep(world_position: Vector3) -> float:
+	if not _running or _speed <= 0.01:
+		return INF
+	var local := world_position - global_position
+	var distance := Vector2(local.x, local.z).length()
+	if distance > arm_length + 0.5 or distance < POST_RADIUS:
+		return INF
+	# Winkel wie rotation.y des Balkens: Ein Punkt auf dem Arm hat genau _angle.
+	var point_angle := atan2(-local.z, local.x)
+	return wrapf((point_angle - _angle) * _direction, 0.0, PI) / _speed
+
+
 func _physics_process(delta: float) -> void:
 	if not _running:
 		return

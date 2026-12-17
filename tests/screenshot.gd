@@ -21,6 +21,8 @@ func _ready() -> void:
 	GameSettings.player_count = int(players) if players.is_valid_int() else 2
 	var arena := OS.get_environment("SHOT_ARENA")
 	GameSettings.arena_choice = int(arena) if arena.is_valid_int() else 0
+	var cpus := OS.get_environment("SHOT_CPUS")
+	GameSettings.cpu_count = int(cpus) if cpus.is_valid_int() else 0
 	var path := OS.get_environment("SHOT_PATH")
 	if not path.is_empty():
 		_path = path
