@@ -1,0 +1,161 @@
+extends Node
+## Hauptmenü: Spieleranzahl und Regeln wählen. Im Hintergrund kreist die Kamera um die Arena.
+
+const GAME_SCENE := "res://scenes/main.tscn"
+const WIN_OPTIONS: Array[int] = [1, 3, 5]
+
+const CONTROLS_TEXT := """STEUERUNG
+
+Spieler 1 (Tastatur)
+  WASD bewegen · Leertaste springen
+  Shift Dash · Q / E Kamera drehen
+
+Spieler 2 (Tastatur)
+  Pfeiltasten bewegen · Enter springen
+  Strg Dash · Komma / Punkt Kamera drehen
+
+Controller (Spieler 3 und 4 brauchen einen)
+  Linker Stick bewegen · A springen
+  X / RB / RT Dash · Rechter Stick Kamera
+
+Esc / Start: Pause
+
+ZIEL
+Stoß alle Gegner von der Plattform.
+Wer zuletzt steht, gewinnt die Runde.
+Nach 20 Sekunden schrumpft die Arena!"""
+
+var _camera: Camera3D
+var _angle := 0.0
+var _split_button: Button
+var _wins_button: Button
+var _pad_label: Label
+
+
+func _ready() -> void:
+	_camera = Camera3D.new()
+	_camera.fov = 60.0
+	add_child(_camera)
+	_camera.current = true
+	_build_ui()
+	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void:
+		_update_pad_label())
+	_update_pad_label()
+
+
+func _process(delta: float) -> void:
+	_angle += delta * 0.12
+	_camera.position = Vector3(sin(_angle) * 26.0, 12.0, cos(_angle) * 26.0)
+	_camera.look_at(Vector3(0, -1, 0))
+
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 60)
+	layer.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 60)
+	margin.add_child(columns)
+
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 14)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(left)
+
+	var title := _make_label("SUMO ARENA", 84, Color(1.0, 0.85, 0.55))
+	left.add_child(title)
+	left.add_child(_make_label("Stoß deine Gegner von der Plattform!", 26, Color.WHITE))
+	left.add_child(_spacer(24))
+
+	var first_button: Button
+	for count in range(GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS + 1):
+		var button := _make_button("%d Spieler" % count)
+		button.pressed.connect(_start_game.bind(count))
+		left.add_child(button)
+		if first_button == null:
+			first_button = button
+
+	left.add_child(_spacer(12))
+	_split_button = _make_button("")
+	_split_button.pressed.connect(_toggle_split)
+	left.add_child(_split_button)
+	_wins_button = _make_button("")
+	_wins_button.pressed.connect(_cycle_wins)
+	left.add_child(_wins_button)
+	var quit_button := _make_button("Beenden")
+	quit_button.pressed.connect(get_tree().quit)
+	left.add_child(quit_button)
+
+	left.add_child(_spacer(12))
+	_pad_label = _make_label("", 20, Color(1, 1, 1, 0.8))
+	left.add_child(_pad_label)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	columns.add_child(panel)
+	var controls_margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		controls_margin.add_theme_constant_override("margin_" + side, 24)
+	panel.add_child(controls_margin)
+	controls_margin.add_child(_make_label(CONTROLS_TEXT, 19, Color.WHITE))
+
+	_update_option_buttons()
+	first_button.grab_focus()
+
+
+func _start_game(count: int) -> void:
+	GameSettings.player_count = count
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func _toggle_split() -> void:
+	GameSettings.split_horizontal = not GameSettings.split_horizontal
+	_update_option_buttons()
+
+
+func _cycle_wins() -> void:
+	var index := WIN_OPTIONS.find(GameSettings.rounds_to_win)
+	GameSettings.rounds_to_win = WIN_OPTIONS[(index + 1) % WIN_OPTIONS.size()]
+	_update_option_buttons()
+
+
+func _update_option_buttons() -> void:
+	_split_button.text = "Splitscreen bei 2 Spielern: %s" % (
+		"oben / unten" if GameSettings.split_horizontal else "links / rechts")
+	_wins_button.text = "Siege bis zum Turniersieg: %d" % GameSettings.rounds_to_win
+
+
+func _update_pad_label() -> void:
+	var count := Input.get_connected_joypads().size()
+	_pad_label.text = "Erkannte Controller: %d" % count
+
+
+func _make_button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(500, 52)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.add_theme_font_size_override("font_size", 24)
+	return button
+
+
+func _make_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("outline_size", maxi(4, int(font_size / 6.0)))
+	return label
+
+
+func _spacer(height: float) -> Control:
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, height)
+	return spacer

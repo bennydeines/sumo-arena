@@ -1,0 +1,44 @@
+extends Node
+## Macht ein Bildschirmfoto vom Menü oder vom laufenden Spiel (braucht Grafik, kein --headless).
+##
+## Umgebungsvariablen:
+##   SHOT_SCENE   = menu | game (Standard: game)
+##   SHOT_PLAYERS = 2..4 (Standard: 2)
+##   SHOT_PATH    = Zieldatei (Standard: user://screenshot.png)
+##   SHOT_TIME    = Sekunden bis zum Foto (Standard: 5)
+
+var _time := 0.0
+var _shot_time := 5.0
+var _path := "user://screenshot.png"
+var _main: Node
+
+
+func _ready() -> void:
+	var players := OS.get_environment("SHOT_PLAYERS")
+	GameSettings.player_count = int(players) if players.is_valid_int() else 2
+	var path := OS.get_environment("SHOT_PATH")
+	if not path.is_empty():
+		_path = path
+	var shot_time := OS.get_environment("SHOT_TIME")
+	if shot_time.is_valid_float():
+		_shot_time = float(shot_time)
+	var scene := "res://scenes/menu.tscn" if OS.get_environment("SHOT_SCENE") == "menu" \
+		else "res://scenes/main.tscn"
+	_main = load(scene).instantiate()
+	add_child(_main)
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	# Im Spiel nach dem Countdown Spieler 1 nach vorn rollen lassen.
+	if _time > 3.2 and "players" in _main:
+		var event := InputEventKey.new()
+		event.physical_keycode = KEY_W
+		event.pressed = _time < 4.2
+		Input.parse_input_event(event)
+	if _time >= _shot_time:
+		set_process(false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(_path)
+		print("Bild gespeichert: ", _path)
+		get_tree().quit()

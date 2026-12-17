@@ -1,0 +1,345 @@
+extends Node
+## Spielablauf: baut den Splitscreen, startet Runden, zählt Siege.
+##
+## Splitscreen-Prinzip: Jeder Spieler hat einen eigenen SubViewport mit eigener
+## Kamera. Alle SubViewports zeigen dieselbe 3D-Welt (world_3d), in der Arena und
+## Spieler liegen. So wird dieselbe Szene aus mehreren Blickwinkeln gerendert.
+
+enum State { COUNTDOWN, PLAYING, ROUND_OVER, MATCH_OVER }
+
+const PLAYER_SCENE := preload("res://scenes/player.tscn")
+const MENU_SCENE := "res://scenes/menu.tscn"
+const COUNTDOWN_TIME := 3.0
+const GO_TEXT_TIME := 0.8
+const ROUND_OVER_TIME := 3.0
+const SHRINK_WARNING_TIME := 2.5
+const SCREEN_GAP := 4
+
+var players: Array[SumoPlayer] = []
+var cameras: Array[FollowCamera] = []
+var scores: Array[int] = []
+
+var _state := State.COUNTDOWN
+var _state_time := 0.0
+var _round_time := 0.0
+var _round := 0
+var _match_winner: SumoPlayer = null
+var _paused := false
+var _text_before_pause := ["", "", Color.WHITE]
+
+var _score_labels: Array[Label] = []
+var _device_labels: Array[Label] = []
+var _dash_bars: Array[ProgressBar] = []
+var _out_labels: Array[Label] = []
+var _center_label: Label
+var _hint_label: Label
+
+@onready var arena: Arena = $Arena
+
+
+func _ready() -> void:
+	# Main läuft auch in der Pause weiter (für das Pausenmenü), Spieler und Arena nicht.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
+	var count := clampi(GameSettings.player_count, GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS)
+	_build_screens(count)
+	_build_overlay()
+	_spawn_players(count)
+	_assign_controls()
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_start_round()
+
+
+func _process(delta: float) -> void:
+	if _paused:
+		return
+	_state_time += delta
+	match _state:
+		State.COUNTDOWN:
+			var left := COUNTDOWN_TIME - _state_time
+			if left > 0.0:
+				_show_text(str(ceili(left)), "Runde %d" % _round)
+			else:
+				for player in players:
+					player.start()
+				_set_state(State.PLAYING)
+				_show_text("LOS!", "")
+		State.PLAYING:
+			_round_time += delta
+			arena.update_shrink(_round_time)
+			if _state_time > GO_TEXT_TIME:
+				var since_shrink := _round_time - arena.shrink_delay
+				var warn := since_shrink >= 0.0 and since_shrink < SHRINK_WARNING_TIME
+				_show_text("", "Die Arena schrumpft!" if warn else "")
+			_check_round_end()
+		State.ROUND_OVER:
+			if _state_time >= ROUND_OVER_TIME:
+				if _match_winner != null:
+					_show_match_over()
+				else:
+					_start_round()
+	_update_hud()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var start := _key_pressed(event, [KEY_ESCAPE]) or _pad_pressed(event, JOY_BUTTON_START)
+	var confirm := _key_pressed(event, [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]) \
+		or _pad_pressed(event, JOY_BUTTON_A)
+	var back := _key_pressed(event, [KEY_BACKSPACE]) or _pad_pressed(event, JOY_BUTTON_BACK)
+
+	if _state == State.MATCH_OVER:
+		# Kurz warten, damit ein Sprung-Knopf nicht aus Versehen die Revanche startet.
+		if _state_time < 1.0:
+			return
+		if confirm:
+			_restart_match()
+		elif start or back:
+			_go_to_menu()
+	elif _paused:
+		if start or confirm:
+			_set_paused(false)
+		elif back:
+			_go_to_menu()
+	elif start:
+		_set_paused(true)
+
+
+# --- Runden -------------------------------------------------------------------
+
+func _start_round() -> void:
+	_round += 1
+	arena.reset()
+	var spawns := arena.get_spawn_points(players.size())
+	for i in players.size():
+		players[i].reset_to(spawns[i])
+	for camera in cameras:
+		camera.snap()
+	_round_time = 0.0
+	_set_state(State.COUNTDOWN)
+
+
+func _check_round_end() -> void:
+	var alive: Array[SumoPlayer] = []
+	for player in players:
+		if player.alive:
+			alive.append(player)
+	if alive.size() > 1:
+		return
+
+	_set_state(State.ROUND_OVER)
+	if alive.is_empty():
+		_show_text("Unentschieden!", _score_line())
+		return
+	var winner := alive[0]
+	scores[winner.player_index] += 1
+	if scores[winner.player_index] >= GameSettings.rounds_to_win:
+		_match_winner = winner
+	_show_text("Spieler %d gewinnt die Runde!" % (winner.player_index + 1), _score_line(), winner.color)
+
+
+func _show_match_over() -> void:
+	_set_state(State.MATCH_OVER)
+	_show_text(
+		"Spieler %d ist Sumo-Champion!" % (_match_winner.player_index + 1),
+		"Enter / A: Revanche        Esc / Start: Hauptmenü",
+		_match_winner.color)
+
+
+func _restart_match() -> void:
+	for i in scores.size():
+		scores[i] = 0
+	_match_winner = null
+	_round = 0
+	_start_round()
+
+
+func _set_state(state: State) -> void:
+	_state = state
+	_state_time = 0.0
+
+
+func _score_line() -> String:
+	var parts := PackedStringArray()
+	for i in players.size():
+		parts.append("P%d: %d" % [i + 1, scores[i]])
+	return "    ".join(parts)
+
+
+# --- Pause und Menü -----------------------------------------------------------
+
+func _set_paused(paused: bool) -> void:
+	_paused = paused
+	get_tree().paused = paused
+	if paused:
+		_text_before_pause = [_center_label.text, _hint_label.text,
+			_center_label.get_theme_color("font_color")]
+		_show_text("PAUSE", "Esc / Start: weiter        Rücktaste / Back: Hauptmenü")
+	else:
+		_show_text(_text_before_pause[0], _text_before_pause[1], _text_before_pause[2])
+
+
+func _go_to_menu() -> void:
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+# --- Spieler und Steuerung ----------------------------------------------------
+
+func _spawn_players(count: int) -> void:
+	for i in count:
+		var player: SumoPlayer = PLAYER_SCENE.instantiate()
+		player.name = "Player%d" % (i + 1)
+		player.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(player)
+		player.setup(i, GameSettings.PLAYER_COLORS[i])
+		player.camera = cameras[i]
+		cameras[i].target = player
+		players.append(player)
+		scores.append(0)
+
+
+## Spieler 1 und 2 haben immer eine Tastaturbelegung. Gamepads gehen an die
+## hinteren Spieler: Mit 2 Spielern und 1 Gamepad spielt P1 mit Tastatur, P2 mit Pad.
+func _assign_controls() -> void:
+	var pads := Input.get_connected_joypads()
+	var first_pad_player := maxi(0, players.size() - pads.size())
+	for i in players.size():
+		var controls := PlayerControls.new()
+		controls.keys = PlayerControls.keyboard_scheme(i)
+		var slot := i - first_pad_player
+		if slot >= 0 and slot < pads.size():
+			controls.joypad = pads[slot]
+		players[i].controls = controls
+		_device_labels[i].text = controls.describe()
+
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	_assign_controls()
+
+
+# --- Oberfläche ---------------------------------------------------------------
+
+func _build_screens(count: int) -> void:
+	var background := ColorRect.new()
+	background.color = Color(0.04, 0.04, 0.06)
+	add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var grid := GridContainer.new()
+	grid.columns = 1 if count == 2 and GameSettings.split_horizontal else 2
+	grid.add_theme_constant_override("h_separation", SCREEN_GAP)
+	grid.add_theme_constant_override("v_separation", SCREEN_GAP)
+	add_child(grid)
+	grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# Bei 3 Spielern zeigt das vierte Feld eine Übersicht der Arena.
+	var cells := 4 if count == 3 else count
+	for i in cells:
+		var cell := Control.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.add_child(cell)
+
+		var container := SubViewportContainer.new()
+		container.stretch = true
+		cell.add_child(container)
+		container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+		var viewport := SubViewport.new()
+		viewport.world_3d = arena.get_world_3d()
+		viewport.msaa_3d = Viewport.MSAA_4X
+		container.add_child(viewport)
+
+		var camera := FollowCamera.new()
+		viewport.add_child(camera)
+		camera.current = true
+		cameras.append(camera)
+
+		if i < count:
+			_add_player_hud(cell, i)
+
+
+func _add_player_hud(cell: Control, index: int) -> void:
+	var color: Color = GameSettings.PLAYER_COLORS[index]
+	var box := VBoxContainer.new()
+	box.position = Vector2(16, 10)
+	cell.add_child(box)
+
+	var score_label := _make_label(30, color)
+	box.add_child(score_label)
+	_score_labels.append(score_label)
+
+	var device_label := _make_label(16, Color(1, 1, 1, 0.75))
+	box.add_child(device_label)
+	_device_labels.append(device_label)
+
+	var dash_bar := ProgressBar.new()
+	dash_bar.custom_minimum_size = Vector2(160, 10)
+	dash_bar.max_value = 1.0
+	dash_bar.show_percentage = false
+	dash_bar.modulate = color
+	box.add_child(dash_bar)
+	_dash_bars.append(dash_bar)
+
+	var out_label := _make_label(44, Color.WHITE)
+	out_label.text = "AUSGESCHIEDEN"
+	out_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	out_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	out_label.visible = false
+	cell.add_child(out_label)
+	out_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_out_labels.append(out_label)
+
+
+func _build_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+
+	_center_label = _make_label(64, Color.WHITE)
+	_center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_center_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	layer.add_child(_center_label)
+	_center_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_hint_label = _make_label(26, Color.WHITE)
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	layer.add_child(_hint_label)
+	_hint_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hint_label.offset_top = 90
+	_hint_label.offset_bottom = 90
+
+
+func _update_hud() -> void:
+	for i in players.size():
+		var player := players[i]
+		_score_labels[i].text = "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
+		_dash_bars[i].value = player.get_dash_charge()
+		_out_labels[i].visible = not player.alive
+
+
+func _show_text(center: String, hint: String, color: Color = Color.WHITE) -> void:
+	_center_label.text = center
+	_center_label.add_theme_color_override("font_color", color)
+	_hint_label.text = hint
+
+
+func _make_label(font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("outline_size", maxi(4, int(font_size / 5.0)))
+	return label
+
+
+static func _key_pressed(event: InputEvent, keys: Array[Key]) -> bool:
+	var key_event := event as InputEventKey
+	return key_event != null and key_event.pressed and not key_event.echo \
+		and keys.has(key_event.physical_keycode)
+
+
+static func _pad_pressed(event: InputEvent, button: JoyButton) -> bool:
+	var pad_event := event as InputEventJoypadButton
+	return pad_event != null and pad_event.pressed and pad_event.button_index == button
