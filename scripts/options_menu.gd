@@ -1,6 +1,6 @@
 class_name OptionsMenu
 extends CanvasLayer
-## Optionsmenü: Lautstärke, Grafik, Spielgefühl und Tastenbelegung.
+## Optionsmenü: Lautstärke, Grafik, Spielgefühl, Eingabegeräte und Tastenbelegung.
 ##
 ## Wird über Hauptmenü und Pause geöffnet (OptionsMenu.new() als Kind hinzufügen).
 ## Änderungen wirken sofort; beim Schließen wird gespeichert und closed gesendet.
@@ -17,6 +17,10 @@ var _key_buttons: Array[Array] = []
 ## Wartet gerade auf einen Tastendruck: [Spieler, Aktion, Button] oder leer.
 var _listening: Array = []
 var _rows: VBoxContainer
+## Geräteauswahl pro Spieler: [OptionButton, Status-Label]
+var _device_rows: Array[Array] = []
+## Aktuelle Geräteverteilung, damit die Anzeige zeigt, wer gerade drückt.
+var _device_controls: Array[PlayerControls] = []
 
 
 func _ready() -> void:
@@ -24,6 +28,16 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	_first_control.grab_focus.call_deferred()
+	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void:
+		_refresh_devices())
+
+
+func _process(_delta: float) -> void:
+	# Leuchtpunkt neben dem Spieler, dessen Gerät gerade benutzt wird.
+	for player in _device_rows.size():
+		var status: Label = _device_rows[player][1]
+		var active := player < _device_controls.size() and _device_controls[player].is_any_input()
+		status.modulate.a = 1.0 if active else 0.55
 
 
 func _input(event: InputEvent) -> void:
@@ -38,8 +52,9 @@ func _input(event: InputEvent) -> void:
 		_listening = []
 		_refresh_key_buttons()
 	else:
-		var key := key_event.physical_keycode if key_event.physical_keycode != KEY_NONE else key_event.keycode
-		assign_key(_listening[0], _listening[1], key)
+		var code := key_event.physical_keycode if key_event.physical_keycode != KEY_NONE else key_event.keycode
+		# Bei Shift, Strg und Alt merken wir uns auch die Seite (links/rechts).
+		assign_key(_listening[0], _listening[1], PlayerControls.make_key(code, key_event.location))
 		_listening = []
 		Sfx.play(&"tick")
 	button.grab_focus()
@@ -58,8 +73,10 @@ func close() -> void:
 
 
 ## Weist einer Aktion eine Taste zu. Gehört die Taste schon einer anderen Aktion
-## (auch beim anderen Spieler), bekommt diese die alte Taste: Die beiden tauschen.
-func assign_key(player: int, action: String, key: Key) -> void:
+## (auch im anderen Schema), bekommt diese die alte Taste: Die beiden tauschen.
+## scheme: 0 = Tastatur links, 1 = Tastatur rechts.
+func assign_key(scheme: int, action: String, key: int) -> void:
+	var player := scheme
 	var bindings := GameSettings.key_bindings
 	var old_keys: Array = bindings[player][action]
 	for other_player in bindings.size():
@@ -70,6 +87,7 @@ func assign_key(player: int, action: String, key: Key) -> void:
 				bindings[other_player][other_action] = old_keys.duplicate()
 	bindings[player][action] = [key]
 	_refresh_key_buttons()
+	_refresh_devices()
 
 
 # --- Aufbau -------------------------------------------------------------------
@@ -125,12 +143,22 @@ func _build() -> void:
 	_slider_row("Bildschirmwackeln", "screen_shake")
 	_check_row("Hitstop bei harten Treffern", "hitstop")
 
-	for player in GameSettings.key_bindings.size():
-		_section("Tastatur Spieler %d" % (player + 1))
+	_section("Eingabegeräte")
+	_rows.add_child(_label(
+		"Wer spielt womit? Zwei Spieler können sich eine Tastatur teilen (links/rechts).\n" +
+		"Drück etwas auf deinem Gerät: Der Punkt bei deinem Spieler leuchtet auf.",
+		16, Color(1, 1, 1, 0.7)))
+	for player in GameSettings.MAX_PLAYERS:
+		_device_row(player)
+	_refresh_devices()
+
+	for scheme in GameSettings.key_bindings.size():
+		_section("Tastenbelegung: " + GameSettings.KEYBOARD_NAMES[scheme])
 		for action in GameSettings.KEY_ACTIONS:
-			_key_row(player, action)
+			_key_row(scheme, action)
 	_rows.add_child(_label(
 		"Taste anklicken, dann neue Taste drücken (Esc bricht ab).\n" +
+		"Shift, Strg und Alt: linke und rechte Taste zählen getrennt.\n" +
 		"Controller: Stick bewegen, A springen, X/RB/RT Dash, rechter Stick Kamera.",
 		16, Color(1, 1, 1, 0.7)))
 
@@ -210,6 +238,54 @@ func _choice_row(title: String, setting: String, choices: Array[String]) -> Opti
 	return option
 
 
+func _device_row(player: int) -> void:
+	var row := _row("Spieler %d" % (player + 1))
+	var option := OptionButton.new()
+	option.custom_minimum_size.x = 330
+	option.add_theme_font_size_override("font_size", 20)
+	option.item_selected.connect(func(index: int) -> void:
+		GameSettings.set_player_device(player, option.get_item_metadata(index))
+		Sfx.play(&"tick")
+		_refresh_devices())
+	row.add_child(option)
+	var status := _label("", 20, GameSettings.PLAYER_COLORS[player].lightened(0.3))
+	row.add_child(status)
+	_device_rows.append([option, status])
+
+
+## Auswahllisten und Statusanzeige neu füllen (nach Änderungen oder Ein-/Ausstecken).
+func _refresh_devices() -> void:
+	var pads := Input.get_connected_joypads()
+	var pad_count := 4
+	for pad in pads:
+		pad_count = maxi(pad_count, pad + 1)
+	var devices: Array[int] = [GameSettings.DEVICE_AUTO,
+		GameSettings.DEVICE_KEYBOARD_LEFT, GameSettings.DEVICE_KEYBOARD_RIGHT]
+	devices.append_array(range(pad_count))
+
+	var count := GameSettings.player_count
+	_device_controls = PlayerControls.for_players(count)
+	for player in _device_rows.size():
+		var option: OptionButton = _device_rows[player][0]
+		var status: Label = _device_rows[player][1]
+		option.clear()
+		var chosen := GameSettings.get_player_device(player)
+		if not devices.has(chosen):
+			devices.append(chosen)
+		# Geräte stehen in den Metadaten: IDs dürfen bei OptionButton nicht negativ sein.
+		for device in devices:
+			option.add_item(GameSettings.device_name(device))
+			option.set_item_metadata(option.item_count - 1, device)
+			if device == chosen:
+				option.select(option.item_count - 1)
+		if player >= count:
+			status.text = "spielt bei %d Spielern nicht mit" % count
+		elif chosen == GameSettings.DEVICE_AUTO:
+			status.text = "●  " + _device_controls[player].describe()
+		else:
+			status.text = "●"
+
+
 func _key_row(player: int, action: String) -> void:
 	var row := _row(GameSettings.KEY_ACTION_NAMES[action])
 	var button := _button("")
@@ -226,7 +302,7 @@ func _key_row(player: int, action: String) -> void:
 func _refresh_key_buttons() -> void:
 	for entry in _key_buttons:
 		var names := PackedStringArray()
-		for key: Key in GameSettings.key_bindings[entry[0]][entry[1]]:
+		for key: int in GameSettings.key_bindings[entry[0]][entry[1]]:
 			names.append(PlayerControls.key_name(key))
 		(entry[2] as Button).text = " / ".join(names)
 
@@ -238,6 +314,7 @@ func _reset_to_defaults() -> void:
 	for child in get_children():
 		child.queue_free()
 	_key_buttons.clear()
+	_device_rows.clear()
 	_listening = []
 	_build()
 	_back_button.grab_focus.call_deferred()

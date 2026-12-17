@@ -6,19 +6,19 @@ const WIN_OPTIONS: Array[int] = [1, 3, 5]
 
 const CONTROLS_TEXT := """STEUERUNG
 
-Spieler 1 (Tastatur)
+Tastatur links
   WASD bewegen · Leertaste springen
-  Shift Dash · Q / E Kamera drehen
+  Shift links Dash · Q / E Kamera
 
-Spieler 2 (Tastatur)
-  Pfeiltasten bewegen · Enter springen
-  Strg Dash · Komma / Punkt Kamera drehen
+Tastatur rechts
+  Pfeiltasten bewegen · Strg rechts springen
+  Shift rechts Dash (oder Num 0 / Num ,)
 
-Controller (Spieler 3 und 4 brauchen einen)
+Controller
   Linker Stick bewegen · A springen
   X / RB / RT Dash · Rechter Stick Kamera
 
-Esc / Start: Pause
+Esc / Start: Pause · Geräte wählen: Optionen
 
 ZIEL
 Stoß alle Gegner von der Plattform.
@@ -79,14 +79,14 @@ func _build_ui() -> void:
 	margin.add_child(columns)
 
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 14)
+	left.add_theme_constant_override("separation", 9)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(left)
 
 	var title := _make_label("SUMO ARENA", 84, Color(1.0, 0.85, 0.55))
 	left.add_child(title)
 	left.add_child(_make_label("Stoß deine Gegner von der Plattform!", 26, Color.WHITE))
-	left.add_child(_spacer(24))
+	left.add_child(_spacer(8))
 
 	var first_button: Button
 	for count in range(GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS + 1):
@@ -96,7 +96,7 @@ func _build_ui() -> void:
 		if first_button == null:
 			first_button = button
 
-	left.add_child(_spacer(12))
+	left.add_child(_spacer(6))
 	_arena_button = _make_button("")
 	_arena_button.pressed.connect(_cycle_arena)
 	left.add_child(_arena_button)
@@ -116,8 +116,8 @@ func _build_ui() -> void:
 	quit_button.pressed.connect(get_tree().quit)
 	left.add_child(quit_button)
 
-	left.add_child(_spacer(12))
-	_pad_label = _make_label("", 20, Color(1, 1, 1, 0.8))
+	left.add_child(_spacer(2))
+	_pad_label = _make_label("", 18, Color(1, 1, 1, 0.85))
 	left.add_child(_pad_label)
 
 	var panel := PanelContainer.new()
@@ -180,6 +180,7 @@ func _open_options() -> void:
 	var options := OptionsMenu.new()
 	options.closed.connect(func() -> void:
 		_ui_layer.visible = true
+		_update_pad_label() # Geräteauswahl kann sich geändert haben
 		_options_button.grab_focus())
 	add_child(options)
 
@@ -199,13 +200,19 @@ func _update_option_buttons() -> void:
 
 func _update_pad_label() -> void:
 	var count := Input.get_connected_joypads().size()
-	_pad_label.text = "Erkannte Controller: %d" % count
+	# Vorschau der Geräteverteilung für die zuletzt gewählte Spielerzahl.
+	var parts := PackedStringArray()
+	var all_controls := PlayerControls.for_players(GameSettings.player_count)
+	for i in all_controls.size():
+		parts.append("P%d: %s" % [i + 1, all_controls[i].describe()])
+	_pad_label.text = "Erkannte Controller: %d   ·   Bei %d Spielern:\n%s" % [
+		count, GameSettings.player_count, "    ".join(parts)]
 
 
 func _make_button(text: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(500, 52)
+	button.custom_minimum_size = Vector2(500, 46)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.add_theme_font_size_override("font_size", 24)
 	button.pressed.connect(Sfx.play.bind(&"tick"))

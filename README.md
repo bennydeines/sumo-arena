@@ -16,16 +16,49 @@ Arena. Wer zuerst 3 Runden gewinnt (im Menü einstellbar), ist Sumo-Champion.
 
 | | Bewegen | Springen | Dash | Kamera drehen |
 |---|---|---|---|---|
-| Spieler 1 | W A S D | Leertaste | Shift | Q / E |
-| Spieler 2 | Pfeiltasten | Enter | Strg | Komma / Punkt |
+| Tastatur links | W A S D | Leertaste | Shift links | Q / E |
+| Tastatur rechts | Pfeiltasten | Strg rechts oder Num 0 | Shift rechts oder Num , | Entf / Bild ab oder Komma / Punkt |
 | Controller | linker Stick / Steuerkreuz | A | X, RB oder RT | rechter Stick |
 
 - **Esc / Start**: Pause. In der Pause: **O / Y** öffnet die Optionen,
   **Rücktaste / Back** führt zurück zum Hauptmenü.
-- Die Tastenbelegung für Spieler 1 und 2 lässt sich in den **Optionen** ändern.
-- Spieler 3 und 4 brauchen einen Controller.
-- Controller werden den *hinteren* Spielern zugeteilt: Bei 2 Spielern mit 1 Controller
-  spielt P1 mit Tastatur und P2 mit dem Controller.
+- Bis zu zwei Spieler können sich eine Tastatur teilen, der Rest spielt mit Controller.
+  Jede Mischung geht: beide an der Tastatur, Tastatur und Controller, beide mit Controller.
+- Die Kamera schaut automatisch vom eigenen Ringer Richtung Arenamitte.
+  „Vorwärts“ heißt also immer „zur Mitte“, die Kante ist hinter dir.
+
+### Eingabegeräte
+
+Wer womit spielt, steht in **Optionen → Eingabegeräte**. Für jeden Spieler gibt es
+*Automatisch*, *Tastatur links*, *Tastatur rechts* oder *Controller 1, 2, …*.
+Drückt man etwas auf seinem Gerät, leuchtet der Punkt beim passenden Spieler auf.
+Im Spiel steht das Gerät oben links unter dem Spielernamen.
+
+**Automatisch** (Standard) verteilt so:
+
+| Spieler | Controller | Ergebnis |
+|---|---|---|
+| 2 | 0 | P1 Tastatur links, P2 Tastatur rechts |
+| 2 | 1 | P1 Tastatur links, P2 Controller (Tastatur rechts geht zusätzlich) |
+| 2 | 2 | jeder einen Controller (die Tastaturhälften gehen zusätzlich) |
+| 4 | 2 | P1 und P2 an der Tastatur, P3 und P4 mit Controller |
+
+Eine feste Wahl gilt genau so, z. B. P1 *Controller 1* und P2 *Tastatur links*.
+Ein Gerät gehört immer nur einem Spieler: Wählt man ein schon vergebenes, wird der
+andere Spieler auf Automatisch gestellt. Ein fest gewählter Controller, der noch
+nicht eingesteckt ist, funktioniert sofort, sobald man ihn ansteckt.
+
+**Zu zweit an einer Tastatur:** Jeder nutzt eine Hand. Links liegt die Hand auf
+WASD, der Daumen auf der Leertaste und der kleine Finger auf Shift links. Rechts
+liegt die Hand auf den Pfeiltasten. Am Laptop springt der Daumen mit Strg rechts, Dash
+ist Shift rechts. Mit Ziffernblock liegen Num 0 und Num , gleich rechts neben Pfeil rechts.
+Shift und Strg haben eine eigene Leitung in der Tastatur, deshalb gehen sie auch
+dann nicht verloren, wenn beide gleichzeitig viele Tasten drücken. Bei normalen
+Buchstaben kann manche Billigtastatur Tasten „verschlucken“ (Ghosting). Wenn das
+passiert, hilft eine andere Belegung oder ein Controller.
+
+Godot fragt Shift und Strg nicht nach links und rechts getrennt ab. Das übernimmt
+der Autoload `scripts/key_state.gd`, der die Tastenereignisse mitliest.
 - Die Kamera schaut automatisch vom eigenen Ringer Richtung Arenamitte.
   „Vorwärts“ heißt also immer „zur Mitte“, die Kante ist hinter dir.
 
@@ -45,7 +78,8 @@ scripts/
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
   player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
   sumo_figure.gd       Die sichtbare Sumo-Figur und ihre Animationen
-  player_controls.gd   Tastatur- und Gamepad-Eingaben pro Spieler
+  player_controls.gd   Tastatur- und Gamepad-Eingaben, Verteilung der Geräte
+  key_state.gd         Autoload: linke und rechte Shift-/Strg-Taste getrennt erkennen
   follow_camera.gd     Verfolgerkamera je Spieler
   arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind
   menu.gd              Menü
@@ -60,7 +94,7 @@ tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
   power_up_test.tscn   Test aller Power-ups ohne Grafik
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
-  options_test.tscn    Test der Optionen (Tastenbelegung, Lautstärke, Speichern)
+  options_test.tscn    Test der Optionen (Tastenbelegung, Geräte, geteilte Tastatur)
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
   closeup.tscn         Nahaufnahme der Figuren (im Editor mit F6 starten)
 ```
@@ -114,8 +148,10 @@ werden beim Schließen gespeichert, ebenso die Match-Einstellungen aus dem Haupt
 - **Audio**: Gesamt-, Effekt- und Musiklautstärke
 - **Grafik**: Vollbild, VSync, Kantenglättung (Aus/2x/4x/8x), Schatten
 - **Spielgefühl**: Stärke des Bildschirmwackelns (0 % = aus), Hitstop an/aus
-- **Tastatur Spieler 1 und 2**: Taste anklicken, neue Taste drücken. Ist die Taste
-  schon belegt, tauschen die beiden Aktionen ihre Tasten. Esc bricht ab.
+- **Eingabegeräte**: wer womit spielt (siehe oben unter Steuerung)
+- **Tastenbelegung Tastatur links und rechts**: Taste anklicken, neue Taste drücken.
+  Ist die Taste schon belegt, tauschen die beiden Aktionen ihre Tasten. Esc bricht ab.
+  Bei Shift, Strg und Alt zählt die Seite (links/rechts).
   Die Tasten werden nach Position gespeichert und mit der Beschriftung des
   eigenen Tastaturlayouts angezeigt (QWERTZ: Z/Y stimmen).
 
@@ -192,7 +228,7 @@ Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lasse
 
 ## Ideen für die nächsten Schritte
 
-- Controller-Belegung in den Optionen
+- Controller-Tasten in den Optionen umbelegen
 - Modellierte Figuren aus Blender mit Gesichtsausdrücken und Kostümen
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
 - Weitere Arenen: rotierende Plattform, Plattform mit Löchern, Lava mit aufsteigenden Blasen

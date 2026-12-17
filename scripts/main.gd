@@ -299,19 +299,13 @@ func _create_power_up_spawner() -> void:
 	_spawner.expired.connect(_on_power_up_expired)
 
 
-## Spieler 1 und 2 haben immer eine Tastaturbelegung. Gamepads gehen an die
-## hinteren Spieler: Mit 2 Spielern und 1 Gamepad spielt P1 mit Tastatur, P2 mit Pad.
+## Eingabegeräte nach der Auswahl in den Optionen verteilen (siehe PlayerControls.for_players).
+## Läuft neu, wenn ein Controller ein- oder ausgesteckt wird oder die Optionen zugehen.
 func _assign_controls() -> void:
-	var pads := Input.get_connected_joypads()
-	var first_pad_player := maxi(0, players.size() - pads.size())
+	var all_controls := PlayerControls.for_players(players.size())
 	for i in players.size():
-		var controls := PlayerControls.new()
-		controls.keys = PlayerControls.keyboard_scheme(i)
-		var slot := i - first_pad_player
-		if slot >= 0 and slot < pads.size():
-			controls.joypad = pads[slot]
-		players[i].controls = controls
-		_device_labels[i].text = controls.describe()
+		players[i].controls = all_controls[i]
+		_device_labels[i].text = all_controls[i].describe()
 
 
 # --- Rückmeldung: Sound, Partikel, Wackeln -----------------------------------

@@ -92,6 +92,8 @@ func _tap(key: Key) -> void:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
 		event.pressed = pressed
+		if key == KEY_SHIFT:
+			event.location = KEY_LOCATION_LEFT # Dash von Tastatur links
 		Input.parse_input_event(event)
 		await get_tree().process_frame
 

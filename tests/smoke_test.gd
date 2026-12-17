@@ -97,6 +97,8 @@ func _set_key(key: Key, pressed: bool) -> void:
 	event.physical_keycode = key
 	event.keycode = key
 	event.pressed = pressed
+	if key == KEY_SHIFT:
+		event.location = KEY_LOCATION_LEFT # Dash von Tastatur links
 	Input.parse_input_event(event)
 
 

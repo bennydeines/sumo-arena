@@ -1,6 +1,7 @@
 extends Node
 ## Test des Optionsmenüs ohne Grafik: Tastenbelegung (mit Tauschen), Lautstärke,
-## Speichern und Laden, Bildschirmwackeln aus, Optionen aus der Pause.
+## Speichern und Laden, Bildschirmwackeln aus, Optionen aus der Pause,
+## Verteilung der Eingabegeräte und getrennte linke/rechte Shift-Tasten.
 ## Benutzt eine eigene Einstellungsdatei, die echten Einstellungen bleiben unberührt.
 ##
 ## Aufruf (im Projektordner):
@@ -22,6 +23,8 @@ func _run() -> void:
 	await _test_rebinding_and_saving()
 	await _test_screen_shake_off()
 	await _test_options_from_pause()
+	_test_device_assignment()
+	await _test_shared_keyboard()
 	DirAccess.remove_absolute(TEST_FILE)
 	print("BESTANDEN")
 	get_tree().quit(0)
@@ -100,19 +103,106 @@ func _test_options_from_pause() -> void:
 	await get_tree().process_frame
 
 
-func _rebind(options: OptionsMenu, player: int, action: String, key: Key) -> void:
+## Wer bekommt welches Gerät? (Controller werden hier vorgegeben, nicht echt angesteckt.)
+func _test_device_assignment() -> void:
+	GameSettings.reset_options()
+	var k := GameSettings.DEVICE_KEYBOARD_LEFT
+
+	# Beide an der Tastatur.
+	var c := PlayerControls.for_players(2, [])
+	_check(c[0].keyboard == 0 and c[1].keyboard == 1, "Ohne Controller: links und rechts an der Tastatur")
+	_check(c[0].joypad < 0 and c[1].joypad < 0, "Ohne Controller: kein Pad")
+
+	# Tastatur und Controller.
+	c = PlayerControls.for_players(2, [0])
+	_check(c[0].keyboard == 0 and c[0].joypad < 0, "1 Controller: Spieler 1 an der Tastatur")
+	_check(c[1].joypad == 0, "1 Controller: Spieler 2 mit Controller 1")
+
+	# Beide mit Controller (die Tastatur bleibt zusätzlich nutzbar).
+	c = PlayerControls.for_players(2, [0, 3])
+	_check(c[0].joypad == 0 and c[1].joypad == 3, "2 Controller: jeder einen")
+
+	# 4 Spieler, 1 Controller: zwei an der Tastatur, einer mit Pad, einer ohne.
+	c = PlayerControls.for_players(4, [0])
+	_check(c[0].keyboard == 0 and c[1].keyboard == 1 and c[2].joypad == 0, "4 Spieler: Tastatur, Tastatur, Pad")
+	_check(c[3].joypad < 0 and c[3].keys.is_empty(), "4 Spieler: der vierte braucht einen Controller")
+
+	# Feste Wahl: Spieler 1 nimmt Controller 1, Spieler 2 die rechte Tastaturhälfte.
+	GameSettings.set_player_device(0, 0)
+	GameSettings.set_player_device(1, k - 1)
+	c = PlayerControls.for_players(2, [0, 1])
+	_check(c[0].joypad == 0 and c[0].keys.is_empty(), "Feste Wahl: Spieler 1 nur mit Controller 1")
+	_check(c[1].keyboard == 1 and c[1].joypad < 0, "Feste Wahl: Spieler 2 nur Tastatur rechts")
+	print("Feste Wahl: P1 = %s, P2 = %s" % [c[0].describe(), c[1].describe()])
+
+	# Ein Gerät gehört nur einem Spieler: Wählt Spieler 2 Controller 1, wird Spieler 1 automatisch.
+	GameSettings.set_player_device(1, 0)
+	_check(GameSettings.get_player_device(0) == GameSettings.DEVICE_AUTO, "Doppelte Wahl wird aufgelöst")
+
+	# Speichern und Laden.
+	GameSettings.save_settings()
+	GameSettings.reset_options()
+	GameSettings.load_settings()
+	_check(GameSettings.get_player_device(1) == 0, "Geräteauswahl sollte geladen werden")
+	GameSettings.reset_options()
+
+
+## Zwei Spieler an einer Tastatur: Shift links ist Dash links, Shift rechts Dash rechts.
+func _test_shared_keyboard() -> void:
+	GameSettings.reset_options()
+	var c := PlayerControls.for_players(2, [])
+	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_RIGHT, true)
+	_check(c[1].is_dash_held() and not c[0].is_dash_held(), "Shift rechts: nur Spieler 2 dasht")
+	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_LEFT, true)
+	_check(c[0].is_dash_held() and c[1].is_dash_held(), "Beide Shift-Tasten: beide dashen")
+	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_RIGHT, false)
+	_check(c[0].is_dash_held() and not c[1].is_dash_held(), "Shift rechts los: nur Spieler 1 dasht")
+	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_LEFT, false)
+	_check(not c[0].is_dash_held(), "Shift los: niemand dasht")
+	await _set_sided_key(KEY_CTRL, KEY_LOCATION_RIGHT, true)
+	_check(c[1].is_jump_held() and not c[0].is_jump_held(), "Strg rechts: Spieler 2 springt")
+	await _set_sided_key(KEY_CTRL, KEY_LOCATION_RIGHT, false)
+
+	# Neu belegen mit Seite: Strg links wird als "Strg links" gespeichert.
+	var options := OptionsMenu.new()
+	add_child(options)
+	await get_tree().process_frame
+	await _rebind(options, 0, "dash", KEY_CTRL, KEY_LOCATION_LEFT)
+	var binding: int = GameSettings.key_bindings[0]["dash"][0]
+	_check(PlayerControls.key_name(binding) == "Strg links", "Belegung sollte 'Strg links' heißen")
+	print("Neu belegt: Dash links = %s, Springen rechts = %s" % [
+		PlayerControls.key_name(binding),
+		PlayerControls.key_name(GameSettings.key_bindings[1]["jump"][0])])
+	options.close()
+	await get_tree().process_frame
+	GameSettings.reset_options()
+
+
+func _set_sided_key(key: Key, location: KeyLocation, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.keycode = key
+	event.location = location
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	await get_tree().process_frame
+
+
+func _rebind(options: OptionsMenu, player: int, action: String, key: Key,
+		location := KEY_LOCATION_UNSPECIFIED) -> void:
 	for entry in options._key_buttons:
 		if entry[0] == player and entry[1] == action:
 			(entry[2] as Button).pressed.emit()
 	await get_tree().process_frame
-	await _press_key(key)
+	await _press_key(key, location)
 
 
-func _press_key(key: Key) -> void:
+func _press_key(key: Key, location := KEY_LOCATION_UNSPECIFIED) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
 		event.keycode = key
+		event.location = location
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		await get_tree().process_frame

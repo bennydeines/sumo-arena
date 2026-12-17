@@ -31,18 +31,39 @@ const KEY_ACTION_NAMES := {
 	"up": "Vorwärts", "down": "Rückwärts", "left": "Links", "right": "Rechts",
 	"jump": "Springen", "dash": "Dash", "cam_left": "Kamera links", "cam_right": "Kamera rechts",
 }
-## Standard-Tastenbelegung für Spieler 1 und 2 (physische Tasten, US-Lage).
+## Die zwei Tastaturschemata. Teilen sich zwei Spieler eine Tastatur, nimmt
+## einer die linke, der andere die rechte Hälfte.
+const KEYBOARD_NAMES: Array[String] = ["Tastatur links", "Tastatur rechts"]
+## Standardbelegung (physische Tasten, also unabhängig von QWERTZ/QWERTY).
+## Gedacht für zwei Spieler an einer Tastatur, jeder mit einer Hand:
+## - Links: WASD laufen, Daumen auf der Leertaste, kleiner Finger auf Shift links.
+## - Rechts: Pfeiltasten laufen. Auf dem Laptop springt der Daumen mit Strg rechts
+##   und Dash ist Shift rechts; mit Ziffernblock liegen Num 0 und Num , direkt
+##   neben der Pfeil-rechts-Taste.
+## Shift und Strg sind Sondertasten mit eigener Leitung: Sie "verschlucken" sich
+## nicht, auch wenn viele Tasten gleichzeitig gedrückt sind (kein Ghosting).
+## Bei Shift/Strg/Alt steht ab Bit 32 die Seite (siehe PlayerControls.make_key).
 const DEFAULT_KEYS: Array[Dictionary] = [
 	{
 		"up": [KEY_W], "down": [KEY_S], "left": [KEY_A], "right": [KEY_D],
-		"cam_left": [KEY_Q], "cam_right": [KEY_E], "jump": [KEY_SPACE], "dash": [KEY_SHIFT],
+		"cam_left": [KEY_Q], "cam_right": [KEY_E],
+		"jump": [KEY_SPACE], "dash": [KEY_SHIFT | (KEY_LOCATION_LEFT << 32)],
 	},
 	{
 		"up": [KEY_UP], "down": [KEY_DOWN], "left": [KEY_LEFT], "right": [KEY_RIGHT],
-		"cam_left": [KEY_COMMA], "cam_right": [KEY_PERIOD],
-		"jump": [KEY_ENTER, KEY_KP_ENTER], "dash": [KEY_CTRL],
+		"cam_left": [KEY_DELETE, KEY_COMMA], "cam_right": [KEY_PAGEDOWN, KEY_PERIOD],
+		"jump": [KEY_CTRL | (KEY_LOCATION_RIGHT << 32), KEY_KP_0],
+		"dash": [KEY_SHIFT | (KEY_LOCATION_RIGHT << 32), KEY_KP_PERIOD],
 	},
 ]
+## Erhöhen, wenn sich die Standardbelegung grundlegend ändert: Ältere gespeicherte
+## Belegungen werden dann verworfen.
+const KEYS_VERSION := 2
+
+## Eingabegerät pro Spieler (Optionen). Werte ab 0 sind Controller-Nummern.
+const DEVICE_AUTO := -1
+const DEVICE_KEYBOARD_LEFT := -2
+const DEVICE_KEYBOARD_RIGHT := -3
 ## Lautstärke des Music-Busses bei 100 % (Musik soll hinter den Effekten bleiben).
 const MUSIC_BASE_DB := -8.0
 ## Kantenglättung: Index -> Viewport.MSAA-Wert.
@@ -71,8 +92,10 @@ var shadows := true
 ## 0 = kein Bildschirmwackeln, 1 = volle Stärke.
 var screen_shake := 1.0
 var hitstop := true
-## Pro Tastatur-Spieler: Aktion -> Liste von Tasten.
+## Pro Tastaturschema (links, rechts): Aktion -> Liste von Tasten.
 var key_bindings: Array[Dictionary] = []
+## Pro Spieler: DEVICE_AUTO, DEVICE_KEYBOARD_LEFT/RIGHT oder Controller-Nummer.
+var player_devices: Array[int] = [DEVICE_AUTO, DEVICE_AUTO, DEVICE_AUTO, DEVICE_AUTO]
 
 ## Speicherort. Tests setzen hier eine eigene Datei, um echte Einstellungen nicht anzutasten.
 var save_path := "user://settings.cfg"
@@ -94,6 +117,34 @@ func pick_arena_scene() -> String:
 	return ARENAS[index]["scene"]
 
 
+func get_player_device(player: int) -> int:
+	if player < 0 or player >= player_devices.size():
+		return DEVICE_AUTO
+	return player_devices[player]
+
+
+## Setzt das Gerät eines Spielers. Hatte ein anderer Spieler dieses Gerät fest
+## gewählt, wird dieser auf Automatisch gestellt (ein Gerät, ein Spieler).
+func set_player_device(player: int, device: int) -> void:
+	if device != DEVICE_AUTO:
+		for other in player_devices.size():
+			if other != player and player_devices[other] == device:
+				player_devices[other] = DEVICE_AUTO
+	player_devices[player] = device
+
+
+func device_name(device: int) -> String:
+	if device == DEVICE_AUTO:
+		return "Automatisch"
+	if device <= DEVICE_KEYBOARD_LEFT:
+		var index := DEVICE_KEYBOARD_LEFT - device
+		return "%s (%s)" % [KEYBOARD_NAMES[index], PlayerControls.move_keys_name(key_bindings[index])]
+	var name := PlayerControls.joypad_name(device)
+	if not Input.get_connected_joypads().has(device):
+		name += " (nicht verbunden)"
+	return name
+
+
 func reset_key_bindings() -> void:
 	key_bindings.clear()
 	for scheme in DEFAULT_KEYS:
@@ -112,6 +163,7 @@ func reset_options() -> void:
 	screen_shake = 1.0
 	hitstop = true
 	reset_key_bindings()
+	player_devices = [DEVICE_AUTO, DEVICE_AUTO, DEVICE_AUTO, DEVICE_AUTO]
 
 
 ## Lautstärke, Fenster und VSync anwenden. Grafik in Szenen über settings_changed.
@@ -148,8 +200,11 @@ func save_settings() -> void:
 	config.set_value("video", "shadows", shadows)
 	config.set_value("game", "screen_shake", screen_shake)
 	config.set_value("game", "hitstop", hitstop)
+	config.set_value("keys", "version", KEYS_VERSION)
 	for i in key_bindings.size():
 		config.set_value("keys", "player%d" % (i + 1), key_bindings[i])
+	for i in player_devices.size():
+		config.set_value("devices", "player%d" % (i + 1), player_devices[i])
 	var error := config.save(save_path)
 	if error != OK:
 		push_warning("Einstellungen konnten nicht gespeichert werden (Fehler %d)" % error)
@@ -173,10 +228,14 @@ func load_settings() -> void:
 	shadows = config.get_value("video", "shadows", shadows)
 	screen_shake = clampf(config.get_value("game", "screen_shake", screen_shake), 0.0, 1.0)
 	hitstop = config.get_value("game", "hitstop", hitstop)
-	for i in key_bindings.size():
-		var saved: Variant = config.get_value("keys", "player%d" % (i + 1), null)
-		if _is_valid_scheme(saved):
-			key_bindings[i] = saved
+	if config.get_value("keys", "version", 1) == KEYS_VERSION:
+		for i in key_bindings.size():
+			var saved: Variant = config.get_value("keys", "player%d" % (i + 1), null)
+			if _is_valid_scheme(saved):
+				key_bindings[i] = saved
+	for i in player_devices.size():
+		var device: Variant = config.get_value("devices", "player%d" % (i + 1), DEVICE_AUTO)
+		player_devices[i] = clampi(device, DEVICE_KEYBOARD_RIGHT, 15) if device is int else DEVICE_AUTO
 
 
 ## Gespeicherte Belegung nur übernehmen, wenn alle Aktionen eine Taste haben.

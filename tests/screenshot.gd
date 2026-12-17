@@ -47,6 +47,7 @@ func _process(delta: float) -> void:
 		if OS.get_environment("SHOT_DASH") == "1":
 			var dash := InputEventKey.new()
 			dash.physical_keycode = KEY_SHIFT
+			dash.location = KEY_LOCATION_LEFT
 			dash.pressed = _time > 3.6 and _time < 3.7
 			Input.parse_input_event(dash)
 	if _time >= _shot_time:

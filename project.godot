@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 
 GameSettings="*res://scripts/game_settings.gd"
 Sfx="*res://scripts/sfx.gd"
+KeyState="*res://scripts/key_state.gd"
 
 [display]
 
