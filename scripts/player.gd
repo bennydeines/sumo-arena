@@ -1,6 +1,9 @@
 class_name SumoPlayer
 extends RigidBody3D
-## Ein Sumo-Ball: rollt, springt, dasht und schubst Gegner von der Plattform.
+## Ein Sumo-Ringer: läuft, springt, dasht und schubst Gegner von der Plattform.
+##
+## Physikalisch ist der Ringer eine Kugel. Sichtbar ist nur die Figur
+## (sumo_figure.gd), die immer aufrecht obendrauf sitzt.
 ##
 ## Alle Balancing-Werte sind @export: In der player.tscn im Inspector anpassen.
 
@@ -75,14 +78,16 @@ var _jump_was_held := true
 var _dash_was_held := true
 var _velocity_before_step := Vector3.ZERO
 var _last_push_time := {}
-var _body_material: StandardMaterial3D
+var _figure: SumoFigure
+var _grounded := false
+var _move_dir := Vector3.ZERO
+var _celebrating := false
 var _dash_trail: CPUParticles3D
 var _base_mass := 0.0
 var _base_radius := 0.0
 var _target_size := 1.0
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
-@onready var _body_mesh: MeshInstance3D = $Body
 @onready var _tag: Label3D = $NameTag
 @onready var _radius: float = (_collision.shape as SphereShape3D).radius
 
@@ -104,18 +109,13 @@ func _ready() -> void:
 func setup(index: int, player_color: Color) -> void:
 	player_index = index
 	color = player_color
-	_body_material = StandardMaterial3D.new()
-	_body_material.albedo_color = player_color
-	_body_material.roughness = 0.35
-	_body_material.emission = player_color
-	_body_material.emission_enabled = true
-	_body_material.emission_energy_multiplier = 0.0
-	_body_mesh.material_override = _body_material
-	var belt_material := StandardMaterial3D.new()
-	belt_material.albedo_color = player_color.darkened(0.6)
-	belt_material.roughness = 0.8
-	for belt: MeshInstance3D in [$Body/Belt, $Body/Strap]:
-		belt.material_override = belt_material
+	if _figure:
+		_figure.queue_free()
+	_figure = SumoFigure.new(player_color)
+	# Die Figur rollt nicht mit der Kugel mit; ihre Position setzt _update_figure().
+	_figure.top_level = true
+	_figure.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_figure)
 	_tag.text = "P%d" % (index + 1)
 	_tag.modulate = player_color.lightened(0.35)
 	_create_dash_trail(player_color)
@@ -133,19 +133,29 @@ func reset_to(spawn: Vector3) -> void:
 	_dash_cooldown_left = 0.0
 	_jump_was_held = true
 	_dash_was_held = true
+	_move_dir = Vector3.ZERO
+	_celebrating = false
 	_last_push_time.clear()
 	_clear_power_up()
 	_set_size(1.0)
 	_collision.set_deferred("disabled", false)
 	show()
 	reset_physics_interpolation()
+	if _figure:
+		_figure.face_toward(-spawn) # zur Arenamitte
 	_update_tag()
+	_update_figure()
 
 
 ## Gibt Physik und Steuerung frei (nach dem Countdown).
 func start() -> void:
 	freeze = false
 	input_enabled = true
+
+
+## Siegerjubel bis zur nächsten Runde.
+func celebrate() -> void:
+	_celebrating = true
 
 
 func is_dashing() -> bool:
@@ -161,6 +171,8 @@ func get_dash_charge() -> float:
 ## velocity_change gilt für einen normal schweren Ball; schwere Bälle fliegen weniger weit.
 func receive_push(velocity_change: Vector3) -> void:
 	apply_central_impulse(velocity_change * _base_mass)
+	if _figure:
+		_figure.wobble(velocity_change * _base_mass / mass)
 
 
 ## Wind schiebt den Ball. Schwere Bälle (Schwergewicht) trotzen ihm besser.
@@ -176,8 +188,8 @@ func apply_power_up(kind: PowerUp.Kind, duration: float) -> void:
 	match kind:
 		PowerUp.Kind.HEAVY:
 			mass = _base_mass * heavy_mass_factor
-			_body_material.metallic = 0.9
-			_body_material.roughness = 0.15
+			if _figure:
+				_figure.set_heavy(true)
 		PowerUp.Kind.GIANT:
 			mass = _base_mass * giant_mass_factor
 			_target_size = giant_scale
@@ -189,16 +201,14 @@ func _clear_power_up() -> void:
 	if _base_mass > 0.0:
 		mass = _base_mass
 	_target_size = 1.0
-	if _body_material:
-		_body_material.metallic = 0.0
-		_body_material.roughness = 0.35
+	if _figure:
+		_figure.set_heavy(false)
 
 
 func _set_size(factor: float) -> void:
 	size_factor = factor
 	_radius = _base_radius * factor
 	(_collision.shape as SphereShape3D).radius = _radius
-	_body_mesh.scale = Vector3.ONE * factor
 
 
 func _physics_process(delta: float) -> void:
@@ -223,6 +233,7 @@ func _physics_process(delta: float) -> void:
 	_velocity_before_step = linear_velocity
 
 	var grounded := _is_grounded()
+	_grounded = grounded
 	if grounded and not is_dashing():
 		var horizontal := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 		apply_central_force(-horizontal * ground_drag * ground_drag_factor * mass)
@@ -231,6 +242,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var move_dir := _camera_relative(controls.get_move())
+	_move_dir = move_dir
 	var accel := move_accel * move_accel_factor * (1.0 if grounded else air_control)
 	if power_kind == PowerUp.Kind.TURBO:
 		accel *= turbo_accel_factor
@@ -250,8 +262,7 @@ func _physics_process(delta: float) -> void:
 
 func _process(_delta: float) -> void:
 	_update_tag()
-	if _body_material:
-		_body_material.emission_energy_multiplier = 1.2 if is_dashing() else 0.0
+	_update_figure()
 	if _dash_trail:
 		var turbo_rolling := power_kind == PowerUp.Kind.TURBO and linear_velocity.length() > 4.0
 		_dash_trail.emitting = (is_dashing() or turbo_rolling) and visible
@@ -339,7 +350,7 @@ func _camera_relative(input: Vector2) -> Vector3:
 	return right * input.x + forward * input.y
 
 
-## Leuchtspur hinter dem Ball während des Dashs.
+## Leuchtspur hinter dem Ringer während des Dashs.
 func _create_dash_trail(trail_color: Color) -> void:
 	_dash_trail = CPUParticles3D.new()
 	_dash_trail.amount = 48
@@ -355,6 +366,25 @@ func _create_dash_trail(trail_color: Color) -> void:
 	_dash_trail.scale_amount_curve = Effects.shrink_curve()
 	_dash_trail.mesh = Effects.particle_mesh(trail_color, true, 0.6)
 	add_child(_dash_trail)
+
+
+func _update_figure() -> void:
+	if _figure == null:
+		return
+	# Füße unten an der Kugel, Größe folgt Riesenwuchs.
+	_figure.global_position = get_global_transform_interpolated().origin + Vector3.DOWN * _radius
+	_figure.scale = Vector3.ONE * size_factor
+	_figure.velocity = linear_velocity
+	_figure.grounded = _grounded or freeze
+	_figure.dashing = is_dashing()
+	_figure.facing_hint = _move_dir if input_enabled else Vector3.ZERO
+	_figure.set_glow(1.2 if is_dashing() else 0.0)
+	if _celebrating:
+		_figure.pose = SumoFigure.Pose.CHEER
+	elif freeze:
+		_figure.pose = SumoFigure.Pose.SHIKO
+	else:
+		_figure.pose = SumoFigure.Pose.PLAY
 
 
 func _update_tag() -> void:

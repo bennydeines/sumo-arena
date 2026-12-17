@@ -1,7 +1,7 @@
 # Sumo Arena
 
 3D-Splitscreen-Partyspiel für 2 bis 4 Spieler, gebaut mit **Godot 4.8**.
-Jeder Spieler ist ein Sumo-Ball auf einer schwebenden Plattform. Stoß die anderen
+Jeder Spieler ist ein Sumo-Ringer auf einer schwebenden Plattform. Stoß die anderen
 herunter. Wer als Letzter steht, gewinnt die Runde. Nach 20 Sekunden schrumpft die
 Arena. Wer zuerst 3 Runden gewinnt (im Menü einstellbar), ist Sumo-Champion.
 
@@ -26,7 +26,7 @@ Arena. Wer zuerst 3 Runden gewinnt (im Menü einstellbar), ist Sumo-Champion.
 - Spieler 3 und 4 brauchen einen Controller.
 - Controller werden den *hinteren* Spielern zugeteilt: Bei 2 Spielern mit 1 Controller
   spielt P1 mit Tastatur und P2 mit dem Controller.
-- Die Kamera schaut automatisch vom eigenen Ball Richtung Arenamitte.
+- Die Kamera schaut automatisch vom eigenen Ringer Richtung Arenamitte.
   „Vorwärts“ heißt also immer „zur Mitte“, die Kante ist hinter dir.
 
 ## Projektaufbau
@@ -38,12 +38,13 @@ scenes/
   main.tscn            Das Spiel: Arena + Spielablauf
   arena.tscn           Arena „Dohyō“: Plattform, Licht, Himmel, Wasser
   arena_ice.tscn       Arena „Eisscholle“: rutschig, Wind, Schnee
-  player.tscn          Der Sumo-Ball                     ← hier Balancing-Werte einstellen
+  player.tscn          Der Sumo-Ringer                   ← hier Balancing-Werte einstellen
 scripts/
   game_settings.gd     Autoload: Match-Regeln, Optionen, Tastenbelegung, Speichern/Laden
   options_menu.gd      Optionsmenü (Hauptmenü und Pause)
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
   player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
+  sumo_figure.gd       Die sichtbare Sumo-Figur und ihre Animationen
   player_controls.gd   Tastatur- und Gamepad-Eingaben pro Spieler
   follow_camera.gd     Verfolgerkamera je Spieler
   arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind
@@ -61,7 +62,26 @@ tests/
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
   options_test.tscn    Test der Optionen (Tastenbelegung, Lautstärke, Speichern)
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
+  closeup.tscn         Nahaufnahme der Figuren (im Editor mit F6 starten)
 ```
+
+### Die Sumo-Figuren
+
+Physikalisch ist jeder Ringer eine Kugel: Sie rollt stabil, kippt nie um und stößt
+fair. Sichtbar ist nur die Figur aus `scripts/sumo_figure.gd`. Sie steht immer aufrecht
+auf der Kugel, ist komplett aus Grundformen gebaut und wird per Code animiert:
+
+- dreht sich in Laufrichtung, watschelt beim Laufen, lehnt sich in den Dash
+  (Arme nach vorn), zieht im Sprung die Beine an, wird bei der Landung gestaucht
+- taumelt nach einem Stoß in Stoßrichtung
+- macht beim Countdown **Shiko**, das Aufstampfen der echten Ringer
+- jubelt mit erhobenen Armen, wenn sie die Runde gewinnt
+- wird mit Schwergewicht zur Metallstatue und leuchtet beim Dash
+
+Farben, Maße und Bewegungen stehen in `_build()` und `_process()`. Am schnellsten
+siehst du Änderungen in `tests/closeup.tscn`: Szene öffnen, F6 drücken. Wer ein
+eigenes Modell (z. B. aus Blender) nutzen will, ersetzt nur die Figur, die Physik
+bleibt gleich.
 
 ### So funktioniert der Splitscreen
 
@@ -152,7 +172,7 @@ Alle wichtigen Werte sind `@export`-Variablen und im **Inspector** einstellbar:
   die Plattform schrumpft.
 
 Faustregel: Wirkt der Dash zu stark, senke zuerst `dash_push_bonus`.
-Sind die Bälle zu rutschig, erhöhe `ground_drag`.
+Rutschen die Ringer zu sehr, erhöhe `ground_drag`.
 
 ## Tests
 
@@ -173,7 +193,6 @@ Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lasse
 ## Ideen für die nächsten Schritte
 
 - Controller-Belegung in den Optionen
-- Echte Sumo-Figuren statt Bällen (Blender oder Kenney.nl-Modelle)
+- Modellierte Figuren aus Blender mit Gesichtsausdrücken und Kostümen
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
 - Weitere Arenen: rotierende Plattform, Plattform mit Löchern, Lava mit aufsteigenden Blasen
-- Optionsmenü: Tastenbelegung, Lautstärke, Vollbild

@@ -184,6 +184,7 @@ func _check_round_end() -> void:
 		Sfx.play(&"draw")
 		return
 	var winner := alive[0]
+	winner.celebrate()
 	scores[winner.player_index] += 1
 	if scores[winner.player_index] >= GameSettings.rounds_to_win:
 		_match_winner = winner

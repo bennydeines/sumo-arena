@@ -165,6 +165,14 @@ func _show_arena_background() -> void:
 	var index := maxi(GameSettings.arena_choice, 0)
 	_background_arena = load(GameSettings.ARENAS[index]["scene"]).instantiate()
 	add_child(_background_arena)
+	# Zwei Ringer machen in der Mitte ihre Shiko-Aufwärmübung.
+	for i in 2:
+		var figure := SumoFigure.new(GameSettings.PLAYER_COLORS[i])
+		var side := -1.0 if i == 0 else 1.0
+		figure.position = Vector3(side * 2.2, 0.0, 0.0)
+		figure.scale = Vector3.ONE * 2.0
+		_background_arena.add_child(figure)
+		figure.face_toward(Vector3(-side, 0.0, 0.0))
 
 
 func _open_options() -> void:
