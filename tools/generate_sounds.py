@@ -10,6 +10,7 @@ Aufruf im Projektordner (braucht Python 3 und numpy: pip install numpy):
 """
 
 import wave
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -172,6 +173,30 @@ def make_draw():
     return mix(0.7, (0.0, tone(392, 0.4, 0.15)), (0.22, tone(311, 0.45, 0.18)))
 
 
+def make_spawn():
+    """Leises „Blubb“, wenn ein Power-up erscheint."""
+    return sweep(300, 900, 0.18, curve=2.0) * env_exp(0.18, 0.06) * 0.7
+
+
+def make_powerup():
+    """Schnelles, aufsteigendes Glitzern beim Einsammeln."""
+    notes = [784, 988, 1175, 1568, 1976]
+    return mix(0.6, *[(i * 0.05, tone(f, 0.3, 0.1, harmonics=(1.0, 0.2))) for i, f in enumerate(notes)])
+
+
+def make_powerdown():
+    """Zwei absteigende Töne, wenn die Wirkung endet."""
+    return mix(0.5, (0.0, tone(784, 0.25, 0.08)), (0.12, tone(523, 0.35, 0.12))) * 0.6
+
+
+def make_shockwave():
+    """Tiefer Knall mit Druckwelle."""
+    d = 1.0
+    boom = np.tanh(3.0 * sweep(80, 30, d, curve=0.3) * env_exp(d, 0.3))
+    whoosh = lowpass(noise(d), 300 + 3000 * env_exp(d, 0.2)) * env_ad(d, 0.05) * 1.5
+    return boom + whoosh
+
+
 # --- Musik: Taiko-Loop --------------------------------------------------------
 
 def taiko_don(d=0.6):
@@ -234,7 +259,10 @@ if __name__ == "__main__":
         "tick": make_tick, "go": make_go, "jump": make_jump, "dash": make_dash,
         "bump": make_bump, "hit": make_hit, "fall": make_fall, "splash": make_splash,
         "rumble": make_rumble, "win": make_win, "champion": make_champion,
-        "draw": make_draw, "music_taiko": make_music,
+        "draw": make_draw, "spawn": make_spawn, "powerup": make_powerup,
+        "powerdown": make_powerdown, "shockwave": make_shockwave, "music_taiko": make_music,
     }
     for name, make in sounds.items():
+        # Eigener fester Zufalls-Startwert pro Sound: Neue Sounds ändern alte nicht.
+        rng = np.random.default_rng(zlib.crc32(name.encode()))
         save(name, make(), peak=0.75 if name == "music_taiko" else 0.9)

@@ -17,6 +17,10 @@ const SCREEN_GAP := 4
 ## Hitstop: So lange friert das Spiel bei einem Dash-Treffer fast ein (Sekunden).
 const HITSTOP_TIME := 0.07
 const HITSTOP_SCALE := 0.05
+## Schockwelle: Reichweite (m) und Stoß in der Mitte bzw. am Rand (m/s).
+const SHOCKWAVE_RADIUS := 8.0
+const SHOCKWAVE_PUSH_NEAR := 15.0
+const SHOCKWAVE_PUSH_FAR := 5.0
 
 var players: Array[SumoPlayer] = []
 var cameras: Array[FollowCamera] = []
@@ -37,6 +41,8 @@ var _score_labels: Array[Label] = []
 var _device_labels: Array[Label] = []
 var _dash_bars: Array[ProgressBar] = []
 var _out_labels: Array[Label] = []
+var _power_labels: Array[Label] = []
+var _spawner: PowerUpSpawner
 var _center_label: Label
 var _hint_label: Label
 
@@ -51,6 +57,7 @@ func _ready() -> void:
 	_build_screens(count)
 	_build_overlay()
 	_spawn_players(count)
+	_create_power_up_spawner()
 	_assign_controls()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	Sfx.play_music()
@@ -81,6 +88,7 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_round_time += delta
 			arena.update_shrink(_round_time)
+			_spawner.update(_round_time)
 			if _state_time > GO_TEXT_TIME:
 				var since_shrink := _round_time - arena.shrink_delay
 				var warn := since_shrink >= 0.0 and since_shrink < SHRINK_WARNING_TIME
@@ -128,6 +136,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _start_round() -> void:
 	_round += 1
 	arena.reset()
+	_spawner.reset()
 	var spawns := arena.get_spawn_points(players.size())
 	for i in players.size():
 		players[i].reset_to(spawns[i])
@@ -228,8 +237,22 @@ func _spawn_players(count: int) -> void:
 		player.dashed.connect(_on_player_dashed)
 		player.bumped.connect(_on_player_bumped)
 		player.eliminated.connect(_on_player_eliminated)
+		player.power_up_ended.connect(_on_power_up_ended)
 		players.append(player)
 		scores.append(0)
+
+
+func _create_power_up_spawner() -> void:
+	_spawner = PowerUpSpawner.new()
+	_spawner.name = "PowerUps"
+	_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_spawner.enabled = GameSettings.power_ups_enabled
+	_spawner.arena = arena
+	_spawner.players = players
+	add_child(_spawner)
+	_spawner.spawned.connect(_on_power_up_spawned)
+	_spawner.collected.connect(_on_power_up_collected)
+	_spawner.expired.connect(_on_power_up_expired)
 
 
 ## Spieler 1 und 2 haben immer eine Tastaturbelegung. Gamepads gehen an die
@@ -282,6 +305,50 @@ func _on_player_eliminated(player: SumoPlayer) -> void:
 	Effects.ring_out(self, position, player.color)
 	_camera_of(player).add_trauma(0.7)
 	_schedule_splash(position, player.linear_velocity)
+
+
+func _on_power_up_spawned(power_up: PowerUp) -> void:
+	Sfx.play(&"spawn", -6.0, 1.0, 0.1)
+	Effects.sparkle(self, power_up.global_position, PowerUp.kind_color(power_up.kind))
+
+
+func _on_power_up_expired(at: Vector3) -> void:
+	Effects.burst(self, at, Color(0.8, 0.8, 0.8), 10, 2.0, 0.2, 0.4)
+
+
+func _on_power_up_collected(kind: PowerUp.Kind, player: SumoPlayer, at: Vector3) -> void:
+	Sfx.play(&"powerup")
+	Effects.sparkle(self, at, PowerUp.kind_color(kind))
+	_camera_of(player).add_trauma(0.15)
+	if kind == PowerUp.Kind.SHOCKWAVE:
+		_shockwave(player)
+	else:
+		player.apply_power_up(kind, PowerUp.kind_duration(kind))
+
+
+func _on_power_up_ended(_player: SumoPlayer) -> void:
+	Sfx.play(&"powerdown", -6.0)
+
+
+## Stößt alle Gegner in Reichweite vom Einsammler weg. Nahe Gegner fliegen weiter.
+func _shockwave(source: SumoPlayer) -> void:
+	var center := source.global_position
+	Sfx.play(&"shockwave")
+	Effects.shockwave_ring(self, center, PowerUp.kind_color(PowerUp.Kind.SHOCKWAVE), SHOCKWAVE_RADIUS)
+	_camera_of(source).add_trauma(0.3)
+	for other in players:
+		if other == source or not other.alive:
+			continue
+		var offset := other.global_position - center
+		offset.y = 0.0
+		var distance := offset.length()
+		if distance > SHOCKWAVE_RADIUS:
+			continue
+		var direction := offset / distance if distance > 0.01 else Vector3.RIGHT
+		var strength := lerpf(SHOCKWAVE_PUSH_NEAR, SHOCKWAVE_PUSH_FAR, distance / SHOCKWAVE_RADIUS)
+		other.receive_push(direction * strength + Vector3.UP * 3.0)
+		_camera_of(other).add_trauma(0.55)
+	_hitstop()
 
 
 ## Platscher, wenn der Ball unten im Wasser ankommt. Die Flugzeit wird aus Höhe
@@ -394,6 +461,10 @@ func _add_player_hud(cell: Control, index: int) -> void:
 	out_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_out_labels.append(out_label)
 
+	var power_label := _make_label(22, Color.WHITE)
+	box.add_child(power_label)
+	_power_labels.append(power_label)
+
 
 func _build_overlay() -> void:
 	var layer := CanvasLayer.new()
@@ -421,6 +492,12 @@ func _update_hud() -> void:
 		_score_labels[i].text = "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
 		_dash_bars[i].value = player.get_dash_charge()
 		_out_labels[i].visible = not player.alive
+		var power_label := _power_labels[i]
+		if player.alive and player.power_kind != PowerUp.Kind.NONE:
+			power_label.text = "%s  %d s" % [PowerUp.kind_name(player.power_kind), ceili(player.power_time_left)]
+			power_label.add_theme_color_override("font_color", PowerUp.kind_color(player.power_kind))
+		else:
+			power_label.text = ""
 
 
 ## Lässt den großen Text kurz aufploppen.

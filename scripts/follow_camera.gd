@@ -91,7 +91,9 @@ func _update(delta: float, instant: bool) -> void:
 		focus = target.get_global_transform_interpolated().origin
 		_update_yaw(delta, focus, instant)
 		var back := Vector3(sin(_yaw), 0.0, cos(_yaw))
-		desired = focus + back * distance + Vector3.UP * height
+		# Bei Riesenwuchs zoomt die Kamera mit heraus.
+		var zoom := target.size_factor
+		desired = focus + back * distance * zoom + Vector3.UP * height * zoom
 		focus += Vector3.UP * look_height
 	else:
 		_yaw += overview_spin_speed * delta

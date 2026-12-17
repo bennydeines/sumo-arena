@@ -23,12 +23,19 @@ Esc / Start: Pause
 ZIEL
 Stoß alle Gegner von der Plattform.
 Wer zuletzt steht, gewinnt die Runde.
-Nach 20 Sekunden schrumpft die Arena!"""
+Nach 20 Sekunden schrumpft die Arena!
+
+POWER-UPS (einfach hineinrollen)
+  Schwergewicht: kaum wegzuschieben
+  Riesenwuchs: größer und stärker
+  Turbo: schneller, Dash fast ohne Pause
+  Schockwelle: stößt alle in der Nähe weg"""
 
 var _camera: Camera3D
 var _angle := 0.0
 var _split_button: Button
 var _wins_button: Button
+var _power_ups_button: Button
 var _pad_label: Label
 
 
@@ -89,6 +96,9 @@ func _build_ui() -> void:
 	_wins_button = _make_button("")
 	_wins_button.pressed.connect(_cycle_wins)
 	left.add_child(_wins_button)
+	_power_ups_button = _make_button("")
+	_power_ups_button.pressed.connect(_toggle_power_ups)
+	left.add_child(_power_ups_button)
 	var quit_button := _make_button("Beenden")
 	quit_button.pressed.connect(get_tree().quit)
 	left.add_child(quit_button)
@@ -126,10 +136,16 @@ func _cycle_wins() -> void:
 	_update_option_buttons()
 
 
+func _toggle_power_ups() -> void:
+	GameSettings.power_ups_enabled = not GameSettings.power_ups_enabled
+	_update_option_buttons()
+
+
 func _update_option_buttons() -> void:
 	_split_button.text = "Splitscreen bei 2 Spielern: %s" % (
 		"oben / unten" if GameSettings.split_horizontal else "links / rechts")
 	_wins_button.text = "Siege bis zum Turniersieg: %d" % GameSettings.rounds_to_win
+	_power_ups_button.text = "Power-ups: %s" % ("an" if GameSettings.power_ups_enabled else "aus")
 
 
 func _update_pad_label() -> void:

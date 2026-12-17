@@ -35,6 +35,37 @@ static func splash(parent: Node, position: Vector3) -> void:
 	burst(parent, position, WATER, 30, 7.0, 0.4, 0.9, false, Vector3(0, -14, 0), 75.0)
 
 
+## Glitzern beim Erscheinen und Einsammeln eines Power-ups.
+static func sparkle(parent: Node, position: Vector3, color: Color) -> void:
+	burst(parent, position, color, 20, 4.0, 0.15, 0.6, true, Vector3(0, -3, 0))
+
+
+## Sich ausbreitender Ring für die Schockwelle.
+static func shockwave_ring(parent: Node, position: Vector3, color: Color, radius: float) -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(color, 0.85)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.85
+	torus.outer_radius = 1.0
+	torus.rings = 64
+	torus.ring_segments = 6
+	torus.material = material
+	var ring := MeshInstance3D.new()
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(ring)
+	ring.global_position = position + Vector3.DOWN * 0.5
+	ring.scale = Vector3.ONE * 0.5
+	var tween := ring.create_tween().set_parallel()
+	tween.tween_property(ring, "scale", Vector3(radius, 1.5, radius), 0.45) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.45)
+	tween.chain().tween_callback(ring.queue_free)
+	burst(parent, position, color, 30, 12.0, 0.2, 0.5, true, Vector3.ZERO, 90.0)
+
+
 ## Bunter Konfettiregen für den Turniersieger.
 static func confetti(parent: Node, position: Vector3) -> void:
 	for color in [Color(0.95, 0.3, 0.3), Color(0.3, 0.6, 1.0), Color(0.4, 0.9, 0.4),

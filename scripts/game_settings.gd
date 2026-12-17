@@ -17,3 +17,5 @@ var player_count := 2
 var rounds_to_win := 3
 ## Nur bei 2 Spielern: true = Bildschirm oben/unten geteilt, false = links/rechts.
 var split_horizontal := true
+## Power-ups an oder aus (im Menü umschaltbar).
+var power_ups_enabled := true

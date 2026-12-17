@@ -9,6 +9,8 @@ signal jumped(player: SumoPlayer)
 signal dashed(player: SumoPlayer)
 ## Wir haben einen Gegner gerammt. strength = Stoß in m/s, was_dash = Dash-Treffer.
 signal bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_dash: bool)
+## Die Wirkung eines Power-ups ist abgelaufen.
+signal power_up_ended(player: SumoPlayer)
 
 @export_group("Bewegung")
 ## Beschleunigung am Boden (m/s²).
@@ -36,6 +38,18 @@ signal bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_das
 ## Unter dieser Höhe ist man ausgeschieden.
 @export var fall_limit := -8.0
 
+@export_group("Power-ups")
+## Schwergewicht: so viel mal schwerer.
+@export var heavy_mass_factor := 3.0
+## Riesenwuchs: so viel mal größer ...
+@export var giant_scale := 1.6
+## ... und so viel mal schwerer.
+@export var giant_mass_factor := 2.0
+## Turbo: so viel mal mehr Beschleunigung (und damit Höchsttempo).
+@export var turbo_accel_factor := 1.6
+## Turbo: Anteil der normalen Dash-Abklingzeit.
+@export var turbo_cooldown_factor := 0.35
+
 var player_index := 0
 var color := Color.WHITE
 var controls: PlayerControls
@@ -43,9 +57,15 @@ var controls: PlayerControls
 var camera: Camera3D
 var alive := true
 var input_enabled := false
+## Aktives Power-up mit Dauer (Schockwelle wirkt sofort und taucht hier nicht auf).
+var power_kind := PowerUp.Kind.NONE
+var power_time_left := 0.0
+## Aktuelle Größe: 1 = normal, wächst und schrumpft weich.
+var size_factor := 1.0
 
 var _dash_time_left := 0.0
 var _dash_cooldown_left := 0.0
+var _dash_cooldown_total := 1.0
 # Starten mit true, damit ein schon gedrückter Knopf nicht sofort auslöst.
 var _jump_was_held := true
 var _dash_was_held := true
@@ -53,6 +73,9 @@ var _velocity_before_step := Vector3.ZERO
 var _last_push_time := {}
 var _body_material: StandardMaterial3D
 var _dash_trail: CPUParticles3D
+var _base_mass := 0.0
+var _base_radius := 0.0
+var _target_size := 1.0
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _body_mesh: MeshInstance3D = $Body
@@ -61,6 +84,11 @@ var _dash_trail: CPUParticles3D
 
 
 func _ready() -> void:
+	_base_mass = mass
+	_base_radius = _radius
+	# Die Kugelform ist in der Szene geteilt; jeder Spieler braucht eine eigene,
+	# sonst würden bei Riesenwuchs alle Bälle gleichzeitig wachsen.
+	_collision.shape = _collision.shape.duplicate()
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
@@ -102,6 +130,8 @@ func reset_to(spawn: Vector3) -> void:
 	_jump_was_held = true
 	_dash_was_held = true
 	_last_push_time.clear()
+	_clear_power_up()
+	_set_size(1.0)
 	_collision.set_deferred("disabled", false)
 	show()
 	reset_physics_interpolation()
@@ -120,12 +150,46 @@ func is_dashing() -> bool:
 
 ## 0 = Dash gerade benutzt, 1 = Dash bereit.
 func get_dash_charge() -> float:
-	return 1.0 - clampf(_dash_cooldown_left / dash_cooldown, 0.0, 1.0)
+	return 1.0 - clampf(_dash_cooldown_left / _dash_cooldown_total, 0.0, 1.0)
 
 
 ## Wird vom anderen Spieler aufgerufen, wenn er uns rammt.
+## velocity_change gilt für einen normal schweren Ball; schwere Bälle fliegen weniger weit.
 func receive_push(velocity_change: Vector3) -> void:
-	apply_central_impulse(velocity_change * mass)
+	apply_central_impulse(velocity_change * _base_mass)
+
+
+## Startet die Wirkung eines Power-ups. Ein neues ersetzt ein altes.
+func apply_power_up(kind: PowerUp.Kind, duration: float) -> void:
+	_clear_power_up()
+	power_kind = kind
+	power_time_left = duration
+	match kind:
+		PowerUp.Kind.HEAVY:
+			mass = _base_mass * heavy_mass_factor
+			_body_material.metallic = 0.9
+			_body_material.roughness = 0.15
+		PowerUp.Kind.GIANT:
+			mass = _base_mass * giant_mass_factor
+			_target_size = giant_scale
+
+
+func _clear_power_up() -> void:
+	power_kind = PowerUp.Kind.NONE
+	power_time_left = 0.0
+	if _base_mass > 0.0:
+		mass = _base_mass
+	_target_size = 1.0
+	if _body_material:
+		_body_material.metallic = 0.0
+		_body_material.roughness = 0.35
+
+
+func _set_size(factor: float) -> void:
+	size_factor = factor
+	_radius = _base_radius * factor
+	(_collision.shape as SphereShape3D).radius = _radius
+	_body_mesh.scale = Vector3.ONE * factor
 
 
 func _physics_process(delta: float) -> void:
@@ -139,6 +203,14 @@ func _physics_process(delta: float) -> void:
 		return
 	if freeze:
 		return
+
+	if power_kind != PowerUp.Kind.NONE:
+		power_time_left -= delta
+		if power_time_left <= 0.0:
+			_clear_power_up()
+			power_up_ended.emit(self)
+	if not is_equal_approx(size_factor, _target_size):
+		_set_size(move_toward(size_factor, _target_size, delta * 3.0))
 	_velocity_before_step = linear_velocity
 
 	var grounded := _is_grounded()
@@ -151,6 +223,8 @@ func _physics_process(delta: float) -> void:
 
 	var move_dir := _camera_relative(controls.get_move())
 	var accel := move_accel * (1.0 if grounded else air_control)
+	if power_kind == PowerUp.Kind.TURBO:
+		accel *= turbo_accel_factor
 	apply_central_force(move_dir * accel * mass)
 
 	var jump_held := controls.is_jump_held()
@@ -170,7 +244,8 @@ func _process(_delta: float) -> void:
 	if _body_material:
 		_body_material.emission_energy_multiplier = 1.2 if is_dashing() else 0.0
 	if _dash_trail:
-		_dash_trail.emitting = is_dashing() and visible
+		var turbo_rolling := power_kind == PowerUp.Kind.TURBO and linear_velocity.length() > 4.0
+		_dash_trail.emitting = (is_dashing() or turbo_rolling) and visible
 
 
 func _dash(move_dir: Vector3) -> void:
@@ -184,6 +259,9 @@ func _dash(move_dir: Vector3) -> void:
 	linear_velocity = dir * (forward_speed + dash_speed) + Vector3.UP * velocity.y
 	_dash_time_left = dash_duration
 	_dash_cooldown_left = dash_cooldown
+	if power_kind == PowerUp.Kind.TURBO:
+		_dash_cooldown_left *= turbo_cooldown_factor
+	_dash_cooldown_total = _dash_cooldown_left
 	dashed.emit(self)
 
 
@@ -206,6 +284,8 @@ func _on_body_entered(body: Node) -> void:
 	# Tempo vor dem Aufprall: Danach hat die Physik es schon abgebremst.
 	var closing_speed := maxf(_velocity_before_step.dot(dir), 0.0)
 	var strength := push_base + closing_speed * push_speed_factor
+	# Schwere (oder große) Bälle stoßen kräftiger. Die Wurzel dämpft den Effekt.
+	strength *= sqrt(mass / _base_mass)
 	var lift := 0.0
 	var was_dash := is_dashing()
 	if was_dash:

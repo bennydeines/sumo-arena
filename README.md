@@ -46,11 +46,14 @@ scripts/
   menu.gd              Menü
   sfx.gd               Autoload: Soundeffekte und Musik
   effects.gd           Partikel-Effekte (Treffer, Staub, Ring-out, Platscher, Konfetti)
+  power_up.gd          Ein Power-up: Sorten, Aussehen, Einsammeln
+  power_up_spawner.gd  Lässt Power-ups während der Runde erscheinen
 audio/                 Soundeffekte und Musik (WAV)
 tools/
   generate_sounds.py   Erzeugt alle Sounds neu
 tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
+  power_up_test.tscn   Test aller Power-ups ohne Grafik
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
 ```
 
@@ -77,6 +80,27 @@ Siehe `_build_screens()` in `scripts/main.gd`.
 - **Bildschirmwackeln** pro Spieler: `add_trauma()` in `scripts/follow_camera.gd`.
   Stärke im Inspector der Kamera bzw. in den Exporten der Gruppe „Wackeln“.
 
+## Power-ups
+
+Ab 5 Sekunden nach Rundenstart erscheinen alle 6 bis 10 Sekunden Power-ups auf der
+Plattform (höchstens 2 gleichzeitig, im Menü abschaltbar). Einfach hineinrollen:
+
+| Power-up | Form | Wirkung | Dauer |
+|---|---|---|---|
+| Schwergewicht | grauer Block | 3-fache Masse: kaum wegzuschieben, stößt kräftiger | 8 s |
+| Riesenwuchs | orange Kugel | 1,6-fache Größe, doppelte Masse | 8 s |
+| Turbo | türkise Pfeilspitze | mehr Tempo, Dash lädt fast dreimal so schnell | 6 s |
+| Schockwelle | gelber Ring | stößt sofort alle Gegner im Umkreis von 8 m weg | sofort |
+
+Ein neues Power-up ersetzt ein noch aktives. Die Restzeit steht im eigenen Bildschirm.
+
+- Werte der Wirkungen: `scenes/player.tscn`, Export-Gruppe „Power-ups“.
+- Dauer, Farbe, Name und Häufigkeit: `INFO` und `SPAWN_POOL` in `scripts/power_up.gd`.
+- Wann und wie viele erscheinen: Exporte in `scripts/power_up_spawner.gd`.
+- Stärke der Schockwelle: Konstanten `SHOCKWAVE_*` in `scripts/main.gd`.
+- Neues Power-up: Sorte in `Kind` und `INFO` ergänzen, Form in `_make_mesh()`,
+  Wirkung in `SumoPlayer.apply_power_up()` und `_clear_power_up()`.
+
 ## Balancing
 
 Alle wichtigen Werte sind `@export`-Variablen und im **Inspector** einstellbar:
@@ -97,12 +121,14 @@ Ohne Grafik (prüft Rundenablauf, Pause, Punktevergabe):
 godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 ```
 
+Power-ups einzeln prüfen: `godot --headless --fixed-fps 60 res://tests/power_up_test.tscn`
+
 Mit `SMOKE_PLAYERS=4` vorab lässt sich die Spielerzahl wählen. Exit-Code 0 bedeutet bestanden.
 
 ## Ideen für die nächsten Schritte
 
 - Optionsmenü mit Lautstärkereglern
 - Echte Sumo-Figuren statt Bällen (Blender oder Kenney.nl-Modelle)
-- Power-ups: Schwergewicht (mehr Masse), Riesenwuchs, Eisboden, Magnet
+- Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
 - Mehrere Arenen: Eisscholle, rotierende Plattform, Plattform mit Löchern
 - Optionsmenü: Tastenbelegung, Lautstärke, Vollbild

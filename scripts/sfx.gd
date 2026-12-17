@@ -18,6 +18,10 @@ const SOUNDS := {
 	&"win": preload("res://audio/win.wav"),
 	&"champion": preload("res://audio/champion.wav"),
 	&"draw": preload("res://audio/draw.wav"),
+	&"spawn": preload("res://audio/spawn.wav"),
+	&"powerup": preload("res://audio/powerup.wav"),
+	&"powerdown": preload("res://audio/powerdown.wav"),
+	&"shockwave": preload("res://audio/shockwave.wav"),
 }
 const MUSIC := preload("res://audio/music_taiko.wav")
 ## So viele Sounds können gleichzeitig klingen.
