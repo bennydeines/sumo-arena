@@ -72,6 +72,18 @@ const SHADOW_FAST := 1
 const SHADOW_FINE := 2
 ## 3D-Auflösung: Index -> Anteil der Bildschirmauflösung (Schrift bleibt immer scharf).
 const RENDER_SCALES: Array[float] = [1.0, 0.85, 0.7, 0.5]
+## Schnellwahl der Grafikqualität: setzt Schatten, Kantenglättung und 3D-Auflösung.
+## Gestartet wird mit "Niedrig": Läuft es flüssig, dreht man selbst hoch. Umgekehrt
+## wäre es schwerer, weil sich ein ruckelndes Menü schlecht bedienen lässt.
+const GRAPHICS_PRESETS: Array[Dictionary] = [
+	{"name": "Niedrig", "shadow_quality": SHADOW_OFF, "msaa": 0, "render_scale": 3},
+	{"name": "Mittel", "shadow_quality": SHADOW_FAST, "msaa": 1, "render_scale": 1},
+	{"name": "Hoch", "shadow_quality": SHADOW_FINE, "msaa": 2, "render_scale": 0},
+]
+const DEFAULT_GRAPHICS_PRESET := 0
+## Erhöhen, wenn sich die Grafik-Standardwerte ändern: Ältere gespeicherte
+## Grafikeinstellungen werden dann durch die neuen Standardwerte ersetzt.
+const GRAPHICS_VERSION := 2
 ## Kantenglättung: Index -> Viewport.MSAA-Wert.
 const MSAA_LEVELS: Array[int] = [
 	Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
@@ -93,10 +105,10 @@ var music_volume := 0.8
 var fullscreen := false
 var vsync := true
 ## Index in MSAA_LEVELS.
-var msaa := 2
-var shadow_quality := SHADOW_FINE
+var msaa := 0
+var shadow_quality := SHADOW_OFF
 ## Index in RENDER_SCALES.
-var render_scale := 0
+var render_scale := 3
 ## 0 = kein Bildschirmwackeln, 1 = volle Stärke.
 var screen_shake := 1.0
 var hitstop := true
@@ -166,9 +178,7 @@ func reset_options() -> void:
 	music_volume = 0.8
 	fullscreen = false
 	vsync = true
-	msaa = 2
-	shadow_quality = SHADOW_FINE
-	render_scale = 0
+	apply_graphics_preset(DEFAULT_GRAPHICS_PRESET)
 	screen_shake = 1.0
 	hitstop = true
 	reset_key_bindings()
@@ -187,6 +197,25 @@ func apply_settings() -> void:
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	settings_changed.emit()
+
+
+## Setzt Schatten, Kantenglättung und 3D-Auflösung auf eine Stufe aus GRAPHICS_PRESETS.
+## (Anwenden mit apply_settings().)
+func apply_graphics_preset(index: int) -> void:
+	var preset: Dictionary = GRAPHICS_PRESETS[index]
+	shadow_quality = preset["shadow_quality"]
+	msaa = preset["msaa"]
+	render_scale = preset["render_scale"]
+
+
+## Welche Schnellwahl-Stufe gerade eingestellt ist, -1 = eigene Mischung.
+func get_graphics_preset() -> int:
+	for i in GRAPHICS_PRESETS.size():
+		var preset: Dictionary = GRAPHICS_PRESETS[i]
+		if preset["shadow_quality"] == shadow_quality and preset["msaa"] == msaa \
+				and preset["render_scale"] == render_scale:
+			return i
+	return -1
 
 
 func get_render_scale() -> float:
@@ -209,6 +238,7 @@ func save_settings() -> void:
 	config.set_value("audio", "music_volume", music_volume)
 	config.set_value("video", "fullscreen", fullscreen)
 	config.set_value("video", "vsync", vsync)
+	config.set_value("video", "version", GRAPHICS_VERSION)
 	config.set_value("video", "msaa", msaa)
 	config.set_value("video", "shadow_quality", shadow_quality)
 	config.set_value("video", "render_scale", render_scale)
@@ -238,12 +268,12 @@ func load_settings() -> void:
 	music_volume = config.get_value("audio", "music_volume", music_volume)
 	fullscreen = config.get_value("video", "fullscreen", fullscreen)
 	vsync = config.get_value("video", "vsync", vsync)
-	msaa = clampi(config.get_value("video", "msaa", msaa), 0, MSAA_LEVELS.size() - 1)
-	# Ältere Dateien kennen nur "Schatten an/aus".
-	var old_shadows: bool = config.get_value("video", "shadows", true)
-	shadow_quality = clampi(config.get_value("video", "shadow_quality",
-		SHADOW_FINE if old_shadows else SHADOW_OFF), SHADOW_OFF, SHADOW_FINE)
-	render_scale = clampi(config.get_value("video", "render_scale", render_scale), 0, RENDER_SCALES.size() - 1)
+	# Grafik aus älteren Versionen nicht übernehmen: Dort war "Hoch" Standard,
+	# und das ruckelte im Browser. Neu gilt die Standardstufe (Niedrig).
+	if config.get_value("video", "version", 1) == GRAPHICS_VERSION:
+		msaa = clampi(config.get_value("video", "msaa", msaa), 0, MSAA_LEVELS.size() - 1)
+		shadow_quality = clampi(config.get_value("video", "shadow_quality", shadow_quality), SHADOW_OFF, SHADOW_FINE)
+		render_scale = clampi(config.get_value("video", "render_scale", render_scale), 0, RENDER_SCALES.size() - 1)
 	screen_shake = clampf(config.get_value("game", "screen_shake", screen_shake), 0.0, 1.0)
 	hitstop = config.get_value("game", "hitstop", hitstop)
 	if config.get_value("keys", "version", 1) == KEYS_VERSION:

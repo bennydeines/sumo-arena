@@ -168,8 +168,10 @@ Erreichbar im Hauptmenü und in der Pause (O / Y). Änderungen wirken sofort und
 werden beim Schließen gespeichert, ebenso die Match-Einstellungen aus dem Hauptmenü.
 
 - **Audio**: Gesamt-, Effekt- und Musiklautstärke
-- **Grafik**: Vollbild, VSync, Kantenglättung (Aus/2x/4x/8x), Schatten (Aus/Schnell/Schön),
-  3D-Auflösung (100/85/70/50 %)
+- **Grafik**: Vollbild, VSync, **Qualität Niedrig/Mittel/Hoch** (Schnellwahl für die
+  nächsten drei), Kantenglättung (Aus/2x/4x/8x), Schatten (Aus/Schnell/Schön),
+  3D-Auflösung (100/85/70/50 %). Standard ist **Niedrig**: Ein ruckelndes Spiel lässt sich
+  schlecht einstellen, hochdrehen geht immer. Die eigene Wahl wird gespeichert.
 - **Spielgefühl**: Stärke des Bildschirmwackelns (0 % = aus), Hitstop an/aus
 - **Eingabegeräte**: wer womit spielt (siehe oben unter Steuerung)
 - **Tastenbelegung Tastatur links und rechts**: Taste anklicken, neue Taste drücken.
@@ -246,9 +248,10 @@ Zeichenbefehle (Draw Calls) gelten überall gleich:
 | Schatten „Schnell“ (Option) | 146 ms | 107 ms, sieht fast gleich aus |
 | Schatten „Aus“ + Kantenglättung „Aus“ (Option) | 146 ms | 32 ms |
 
-Ruckelt es auf einem Rechner: zuerst Schatten auf „Schnell“, dann Kantenglättung
-auf 2x oder Aus, dann die 3D-Auflösung senken. Gerade auf Laptops mit hochauflösendem
-Bildschirm zeichnet der Browser sehr viele Pixel, dort hilft die 3D-Auflösung am meisten.
+Das Spiel startet mit Grafik **Niedrig** (keine Schatten, keine Kantenglättung,
+3D-Auflösung 50 %). Läuft es flüssig, in den Optionen auf „Mittel“ oder „Hoch“ stellen.
+Gerade auf Laptops mit hochauflösendem Bildschirm zeichnet der Browser sehr viele
+Pixel, dort hilft die 3D-Auflösung am meisten.
 
 Regeln für neuen Code, damit es flüssig bleibt:
 - Was neu im Bild auftaucht (neuer Effekt, neues Material), in `shader_warmup.gd`

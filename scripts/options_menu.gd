@@ -17,6 +17,9 @@ var _key_buttons: Array[Array] = []
 ## Wartet gerade auf einen Tastendruck: [Spieler, Aktion, Button] oder leer.
 var _listening: Array = []
 var _rows: VBoxContainer
+## Grafik-Schnellwahl und die drei Einzeloptionen, die sie setzt (Einstellung -> OptionButton).
+var _quality_option: OptionButton
+var _graphics_options := {}
 ## Geräteauswahl pro Spieler: [OptionButton, Status-Label]
 var _device_rows: Array[Array] = []
 ## Aktuelle Geräteverteilung, damit die Anzeige zeigt, wer gerade drückt.
@@ -136,12 +139,13 @@ func _build() -> void:
 	_section("Grafik")
 	_check_row("Vollbild", "fullscreen")
 	_check_row("VSync (gegen Bildreißen)", "vsync")
-	_choice_row("Kantenglättung", "msaa", ["Aus", "2x", "4x", "8x"])
-	_choice_row("Schatten", "shadow_quality", ["Aus", "Schnell", "Schön"])
-	_choice_row("3D-Auflösung", "render_scale", ["100 %", "85 %", "70 %", "50 %"])
+	_quality_row()
+	_graphics_options["msaa"] = _choice_row("Kantenglättung", "msaa", ["Aus", "2x", "4x", "8x"])
+	_graphics_options["shadow_quality"] = _choice_row("Schatten", "shadow_quality", ["Aus", "Schnell", "Schön"])
+	_graphics_options["render_scale"] = _choice_row("3D-Auflösung", "render_scale", ["100 %", "85 %", "70 %", "50 %"])
 	_rows.add_child(_label(
-		"Ruckelt es? Zuerst Schatten auf \"Schnell\", dann Kantenglättung auf 2x oder Aus,\n" +
-		"dann die 3D-Auflösung senken (die Anzeigen am Bildrand bleiben scharf).",
+		"Das Spiel startet mit \"Niedrig\", damit es überall flüssig läuft.\n" +
+		"Läuft es gut, probier \"Mittel\" oder \"Hoch\" (die Anzeigen am Bildrand bleiben immer scharf).",
 		16, Color(1, 1, 1, 0.7)))
 
 	_section("Spielgefühl")
@@ -229,6 +233,32 @@ func _check_row(title: String, setting: String) -> CheckButton:
 	return check
 
 
+## Schnellwahl Niedrig/Mittel/Hoch. Stellt man eine der drei Einzeloptionen
+## anders ein, steht hier "Eigene".
+func _quality_row() -> void:
+	var row := _row("Qualität")
+	_quality_option = OptionButton.new()
+	for preset in GameSettings.GRAPHICS_PRESETS:
+		_quality_option.add_item(preset["name"])
+	_quality_option.add_item("Eigene")
+	_quality_option.set_item_disabled(GameSettings.GRAPHICS_PRESETS.size(), true)
+	_quality_option.custom_minimum_size.x = 160
+	_quality_option.item_selected.connect(func(index: int) -> void:
+		GameSettings.apply_graphics_preset(index)
+		for setting: String in _graphics_options:
+			(_graphics_options[setting] as OptionButton).selected = GameSettings.get(setting)
+		GameSettings.apply_settings())
+	row.add_child(_quality_option)
+	_update_quality_option()
+
+
+func _update_quality_option() -> void:
+	if _quality_option == null:
+		return
+	var preset := GameSettings.get_graphics_preset()
+	_quality_option.selected = preset if preset >= 0 else GameSettings.GRAPHICS_PRESETS.size()
+
+
 func _choice_row(title: String, setting: String, choices: Array[String]) -> OptionButton:
 	var row := _row(title)
 	var option := OptionButton.new()
@@ -238,7 +268,8 @@ func _choice_row(title: String, setting: String, choices: Array[String]) -> Opti
 	option.custom_minimum_size.x = 160
 	option.item_selected.connect(func(index: int) -> void:
 		GameSettings.set(setting, index)
-		GameSettings.apply_settings())
+		GameSettings.apply_settings()
+		_update_quality_option())
 	row.add_child(option)
 	return option
 
@@ -320,6 +351,7 @@ func _reset_to_defaults() -> void:
 		child.queue_free()
 	_key_buttons.clear()
 	_device_rows.clear()
+	_graphics_options.clear()
 	_listening = []
 	_build()
 	_back_button.grab_focus.call_deferred()

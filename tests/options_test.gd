@@ -70,6 +70,25 @@ func _test_rebinding_and_saving() -> void:
 	options._reset_to_defaults()
 	_check(GameSettings.key_bindings[0]["jump"] == [KEY_SPACE], "Standard: Springen auf Leertaste")
 	_check(is_equal_approx(GameSettings.music_volume, 0.8), "Standard: Musik 80 %")
+	_check(GameSettings.get_graphics_preset() == 0, "Standard: Grafik Niedrig")
+	_check(GameSettings.shadow_quality == GameSettings.SHADOW_OFF and GameSettings.msaa == 0,
+		"Niedrig: keine Schatten, keine Kantenglättung")
+	# Schnellwahl Hoch setzt alle drei, eine Einzeländerung macht daraus "Eigene".
+	options._quality_option.item_selected.emit(2)
+	_check(GameSettings.shadow_quality == GameSettings.SHADOW_FINE and GameSettings.render_scale == 0,
+		"Hoch: schöne Schatten, volle Auflösung")
+	_check((options._graphics_options["msaa"] as OptionButton).selected == 2, "Anzeige der Kantenglättung folgt")
+	(options._graphics_options["msaa"] as OptionButton).item_selected.emit(1)
+	_check(options._quality_option.selected == 3, "Nach Einzeländerung: Eigene")
+	# Alte Datei (ohne Grafik-Version) mit Hoch: Es bleibt bei Niedrig.
+	var old := ConfigFile.new()
+	old.set_value("video", "msaa", 2)
+	old.set_value("video", "shadows", true)
+	old.save(TEST_FILE)
+	GameSettings.reset_options()
+	GameSettings.load_settings()
+	_check(GameSettings.get_graphics_preset() == 0, "Alte Grafikeinstellungen werden durch Niedrig ersetzt")
+	GameSettings.reset_options()
 	options.close()
 	await get_tree().process_frame
 
