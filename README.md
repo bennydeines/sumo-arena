@@ -20,7 +20,9 @@ Arena. Wer zuerst 3 Runden gewinnt (im Menü einstellbar), ist Sumo-Champion.
 | Spieler 2 | Pfeiltasten | Enter | Strg | Komma / Punkt |
 | Controller | linker Stick / Steuerkreuz | A | X, RB oder RT | rechter Stick |
 
-- **Esc / Start**: Pause. In der Pause: **Rücktaste / Back** führt zurück zum Hauptmenü.
+- **Esc / Start**: Pause. In der Pause: **O / Y** öffnet die Optionen,
+  **Rücktaste / Back** führt zurück zum Hauptmenü.
+- Die Tastenbelegung für Spieler 1 und 2 lässt sich in den **Optionen** ändern.
 - Spieler 3 und 4 brauchen einen Controller.
 - Controller werden den *hinteren* Spielern zugeteilt: Bei 2 Spielern mit 1 Controller
   spielt P1 mit Tastatur und P2 mit dem Controller.
@@ -38,7 +40,8 @@ scenes/
   arena_ice.tscn       Arena „Eisscholle“: rutschig, Wind, Schnee
   player.tscn          Der Sumo-Ball                     ← hier Balancing-Werte einstellen
 scripts/
-  game_settings.gd     Autoload: Spielerzahl, Farben, Siege, Arenen-Liste
+  game_settings.gd     Autoload: Match-Regeln, Optionen, Tastenbelegung, Speichern/Laden
+  options_menu.gd      Optionsmenü (Hauptmenü und Pause)
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
   player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
   player_controls.gd   Tastatur- und Gamepad-Eingaben pro Spieler
@@ -56,6 +59,7 @@ tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
   power_up_test.tscn   Test aller Power-ups ohne Grafik
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
+  options_test.tscn    Test der Optionen (Tastenbelegung, Lautstärke, Speichern)
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
 ```
 
@@ -81,6 +85,23 @@ Siehe `_build_screens()` in `scripts/main.gd`.
   Aufschlag unten, Konfetti für den Champion.
 - **Bildschirmwackeln** pro Spieler: `add_trauma()` in `scripts/follow_camera.gd`.
   Stärke im Inspector der Kamera bzw. in den Exporten der Gruppe „Wackeln“.
+
+## Optionen
+
+Erreichbar im Hauptmenü und in der Pause (O / Y). Änderungen wirken sofort und
+werden beim Schließen gespeichert, ebenso die Match-Einstellungen aus dem Hauptmenü.
+
+- **Audio**: Gesamt-, Effekt- und Musiklautstärke
+- **Grafik**: Vollbild, VSync, Kantenglättung (Aus/2x/4x/8x), Schatten
+- **Spielgefühl**: Stärke des Bildschirmwackelns (0 % = aus), Hitstop an/aus
+- **Tastatur Spieler 1 und 2**: Taste anklicken, neue Taste drücken. Ist die Taste
+  schon belegt, tauschen die beiden Aktionen ihre Tasten. Esc bricht ab.
+  Die Tasten werden nach Position gespeichert und mit der Beschriftung des
+  eigenen Tastaturlayouts angezeigt (QWERTZ: Z/Y stimmen).
+
+Gespeichert wird in `user://settings.cfg`, unter Windows also
+`%APPDATA%\Godot\app_userdata\Sumo Arena\settings.cfg`. Datei löschen = alles zurück auf Standard.
+Code: `scripts/game_settings.gd` (Werte, Speichern, Anwenden) und `scripts/options_menu.gd` (Oberfläche).
 
 ## Arenen
 
@@ -143,13 +164,15 @@ godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 
 Power-ups einzeln prüfen: `godot --headless --fixed-fps 60 res://tests/power_up_test.tscn`
 
+Optionen prüfen: `godot --headless --fixed-fps 60 res://tests/options_test.tscn`
+
 Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn`
 
 Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lassen sich Spielerzahl und Arena wählen. Exit-Code 0 bedeutet bestanden.
 
 ## Ideen für die nächsten Schritte
 
-- Optionsmenü mit Lautstärkereglern
+- Controller-Belegung in den Optionen
 - Echte Sumo-Figuren statt Bällen (Blender oder Kenney.nl-Modelle)
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
 - Weitere Arenen: rotierende Plattform, Plattform mit Löchern, Lava mit aufsteigenden Blasen

@@ -71,6 +71,8 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+	GameSettings.settings_changed.connect(_apply_graphics_settings)
+	_apply_graphics_settings()
 	if snow_enabled:
 		_create_snow()
 	if wind_enabled:
@@ -154,6 +156,13 @@ func get_spawn_points(count: int) -> Array[Vector3]:
 		var angle := TAU * i / count
 		points.append(Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius + Vector3.UP * spawn_height)
 	return points
+
+
+## Schatten aus den Optionen übernehmen.
+func _apply_graphics_settings() -> void:
+	for child in get_children():
+		if child is DirectionalLight3D:
+			child.shadow_enabled = GameSettings.shadows
 
 
 func _set_wind_phase(phase: WindPhase) -> void:

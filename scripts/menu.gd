@@ -39,6 +39,8 @@ var _wins_button: Button
 var _power_ups_button: Button
 var _arena_button: Button
 var _background_arena: Node3D
+var _options_button: Button
+var _ui_layer: CanvasLayer
 var _pad_label: Label
 
 
@@ -64,6 +66,7 @@ func _process(delta: float) -> void:
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	_ui_layer = layer
 
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -106,6 +109,9 @@ func _build_ui() -> void:
 	_power_ups_button = _make_button("")
 	_power_ups_button.pressed.connect(_toggle_power_ups)
 	left.add_child(_power_ups_button)
+	_options_button = _make_button("Optionen")
+	_options_button.pressed.connect(_open_options)
+	left.add_child(_options_button)
 	var quit_button := _make_button("Beenden")
 	quit_button.pressed.connect(get_tree().quit)
 	left.add_child(quit_button)
@@ -129,6 +135,7 @@ func _build_ui() -> void:
 
 func _start_game(count: int) -> void:
 	GameSettings.player_count = count
+	GameSettings.save_settings() # Spielerzahl, Arena usw. fürs nächste Mal merken
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
@@ -158,6 +165,15 @@ func _show_arena_background() -> void:
 	var index := maxi(GameSettings.arena_choice, 0)
 	_background_arena = load(GameSettings.ARENAS[index]["scene"]).instantiate()
 	add_child(_background_arena)
+
+
+func _open_options() -> void:
+	_ui_layer.visible = false
+	var options := OptionsMenu.new()
+	options.closed.connect(func() -> void:
+		_ui_layer.visible = true
+		_options_button.grab_focus())
+	add_child(options)
 
 
 func _toggle_power_ups() -> void:

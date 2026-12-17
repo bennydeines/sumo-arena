@@ -18,29 +18,31 @@ var keys: Dictionary = {}
 var joypad := -1
 
 
-## Tastaturbelegung für Spieler 1 und 2. Spieler 3 und 4 brauchen ein Gamepad.
+## Tastaturbelegung für Spieler 1 und 2 (aus den Optionen, siehe GameSettings).
+## Spieler 3 und 4 brauchen ein Gamepad.
 ## Physische Tasten: die Position zählt, nicht die Beschriftung (QWERTZ passt).
 static func keyboard_scheme(index: int) -> Dictionary:
-	match index:
-		0:
-			return {
-				"up": [KEY_W], "down": [KEY_S], "left": [KEY_A], "right": [KEY_D],
-				"cam_left": [KEY_Q], "cam_right": [KEY_E],
-				"jump": [KEY_SPACE], "dash": [KEY_SHIFT],
-			}
-		1:
-			return {
-				"up": [KEY_UP], "down": [KEY_DOWN], "left": [KEY_LEFT], "right": [KEY_RIGHT],
-				"cam_left": [KEY_COMMA], "cam_right": [KEY_PERIOD],
-				"jump": [KEY_ENTER, KEY_KP_ENTER], "dash": [KEY_CTRL],
-			}
-	return {}
+	if index < 0 or index >= GameSettings.key_bindings.size():
+		return {}
+	return GameSettings.key_bindings[index].duplicate(true)
+
+
+## Lesbarer Name einer physischen Taste, passend zum eigenen Tastaturlayout.
+static func key_name(key: Key) -> String:
+	# Ohne Fenster (Tests mit --headless) gibt es kein Tastaturlayout zum Nachschlagen.
+	if DisplayServer.get_name() == "headless":
+		return OS.get_keycode_string(key)
+	var label := DisplayServer.keyboard_get_label_from_physical(key)
+	return OS.get_keycode_string(label if label != KEY_NONE else key)
 
 
 func describe() -> String:
 	var parts := PackedStringArray()
 	if not keys.is_empty():
-		parts.append("WASD" if keys["up"].has(KEY_W) else "Pfeiltasten")
+		var move_keys := PackedStringArray()
+		for action in ["up", "left", "down", "right"]:
+			move_keys.append(key_name(keys[action][0]))
+		parts.append("/".join(move_keys))
 	if joypad >= 0:
 		parts.append("Controller %d" % (joypad + 1))
 	if parts.is_empty():

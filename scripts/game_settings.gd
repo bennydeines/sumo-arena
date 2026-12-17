@@ -1,6 +1,13 @@
 extends Node
 ## Globale Einstellungen (Autoload "GameSettings").
-## Bleiben erhalten, wenn zwischen Menü und Spiel gewechselt wird.
+##
+## Hält Match-Regeln (Spielerzahl, Arena ...) und Optionen (Lautstärke, Grafik,
+## Tastenbelegung). Alles wird in user://settings.cfg gespeichert und beim Start
+## geladen. Unter Windows liegt die Datei in
+## %APPDATA%\Godot\app_userdata\Sumo Arena\settings.cfg.
+
+## Wird nach apply_settings() gesendet, damit offene Szenen Grafik nachziehen.
+signal settings_changed
 
 const MIN_PLAYERS := 2
 const MAX_PLAYERS := 4
@@ -12,21 +19,69 @@ const PLAYER_COLORS: Array[Color] = [
 	Color(0.98, 0.78, 0.18), # Gelb
 ]
 
-var player_count := 2
-## Wie viele Rundensiege man für den Turniersieg braucht.
-var rounds_to_win := 3
-## Nur bei 2 Spielern: true = Bildschirm oben/unten geteilt, false = links/rechts.
-var split_horizontal := true
-## Power-ups an oder aus (im Menü umschaltbar).
-var power_ups_enabled := true
-
 ## Alle Arenen. Neue Arena: Szene mit arena.gd bauen und hier eintragen.
 const ARENAS: Array[Dictionary] = [
 	{"name": "Dohyō", "scene": "res://scenes/arena.tscn"},
 	{"name": "Eisscholle", "scene": "res://scenes/arena_ice.tscn"},
 ]
+
+## Tastenaktionen in der Reihenfolge, wie sie im Optionsmenü erscheinen.
+const KEY_ACTIONS: Array[String] = ["up", "down", "left", "right", "jump", "dash", "cam_left", "cam_right"]
+const KEY_ACTION_NAMES := {
+	"up": "Vorwärts", "down": "Rückwärts", "left": "Links", "right": "Rechts",
+	"jump": "Springen", "dash": "Dash", "cam_left": "Kamera links", "cam_right": "Kamera rechts",
+}
+## Standard-Tastenbelegung für Spieler 1 und 2 (physische Tasten, US-Lage).
+const DEFAULT_KEYS: Array[Dictionary] = [
+	{
+		"up": [KEY_W], "down": [KEY_S], "left": [KEY_A], "right": [KEY_D],
+		"cam_left": [KEY_Q], "cam_right": [KEY_E], "jump": [KEY_SPACE], "dash": [KEY_SHIFT],
+	},
+	{
+		"up": [KEY_UP], "down": [KEY_DOWN], "left": [KEY_LEFT], "right": [KEY_RIGHT],
+		"cam_left": [KEY_COMMA], "cam_right": [KEY_PERIOD],
+		"jump": [KEY_ENTER, KEY_KP_ENTER], "dash": [KEY_CTRL],
+	},
+]
+## Lautstärke des Music-Busses bei 100 % (Musik soll hinter den Effekten bleiben).
+const MUSIC_BASE_DB := -8.0
+## Kantenglättung: Index -> Viewport.MSAA-Wert.
+const MSAA_LEVELS: Array[int] = [
+	Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
+
+# --- Match-Regeln (im Hauptmenü) ---
+var player_count := 2
+## Wie viele Rundensiege man für den Turniersieg braucht.
+var rounds_to_win := 3
+## Nur bei 2 Spielern: true = Bildschirm oben/unten geteilt, false = links/rechts.
+var split_horizontal := true
+var power_ups_enabled := true
 ## Index in ARENAS, oder -1 für eine zufällige Arena pro Match.
 var arena_choice := 0
+
+# --- Optionen (im Optionsmenü), Lautstärken 0..1 ---
+var master_volume := 1.0
+var sfx_volume := 1.0
+var music_volume := 0.8
+var fullscreen := false
+var vsync := true
+## Index in MSAA_LEVELS.
+var msaa := 2
+var shadows := true
+## 0 = kein Bildschirmwackeln, 1 = volle Stärke.
+var screen_shake := 1.0
+var hitstop := true
+## Pro Tastatur-Spieler: Aktion -> Liste von Tasten.
+var key_bindings: Array[Dictionary] = []
+
+## Speicherort. Tests setzen hier eine eigene Datei, um echte Einstellungen nicht anzutasten.
+var save_path := "user://settings.cfg"
+
+
+func _ready() -> void:
+	reset_key_bindings()
+	load_settings()
+	apply_settings()
 
 
 func arena_choice_name() -> String:
@@ -37,3 +92,107 @@ func arena_choice_name() -> String:
 func pick_arena_scene() -> String:
 	var index := arena_choice if arena_choice >= 0 else randi() % ARENAS.size()
 	return ARENAS[index]["scene"]
+
+
+func reset_key_bindings() -> void:
+	key_bindings.clear()
+	for scheme in DEFAULT_KEYS:
+		key_bindings.append(scheme.duplicate(true))
+
+
+## Setzt alle Optionen (nicht die Match-Regeln) auf Standard.
+func reset_options() -> void:
+	master_volume = 1.0
+	sfx_volume = 1.0
+	music_volume = 0.8
+	fullscreen = false
+	vsync = true
+	msaa = 2
+	shadows = true
+	screen_shake = 1.0
+	hitstop = true
+	reset_key_bindings()
+
+
+## Lautstärke, Fenster und VSync anwenden. Grafik in Szenen über settings_changed.
+func apply_settings() -> void:
+	_set_bus_volume(&"Master", master_volume, 0.0)
+	_set_bus_volume(&"SFX", sfx_volume, 0.0)
+	_set_bus_volume(&"Music", music_volume, MUSIC_BASE_DB)
+	if DisplayServer.get_name() != "headless":
+		var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+		if DisplayServer.window_get_mode() != mode:
+			DisplayServer.window_set_mode(mode)
+		DisplayServer.window_set_vsync_mode(
+			DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	settings_changed.emit()
+
+
+func get_msaa() -> Viewport.MSAA:
+	return MSAA_LEVELS[clampi(msaa, 0, MSAA_LEVELS.size() - 1)] as Viewport.MSAA
+
+
+func save_settings() -> void:
+	var config := ConfigFile.new()
+	config.set_value("match", "player_count", player_count)
+	config.set_value("match", "rounds_to_win", rounds_to_win)
+	config.set_value("match", "split_horizontal", split_horizontal)
+	config.set_value("match", "power_ups_enabled", power_ups_enabled)
+	config.set_value("match", "arena_choice", arena_choice)
+	config.set_value("audio", "master_volume", master_volume)
+	config.set_value("audio", "sfx_volume", sfx_volume)
+	config.set_value("audio", "music_volume", music_volume)
+	config.set_value("video", "fullscreen", fullscreen)
+	config.set_value("video", "vsync", vsync)
+	config.set_value("video", "msaa", msaa)
+	config.set_value("video", "shadows", shadows)
+	config.set_value("game", "screen_shake", screen_shake)
+	config.set_value("game", "hitstop", hitstop)
+	for i in key_bindings.size():
+		config.set_value("keys", "player%d" % (i + 1), key_bindings[i])
+	var error := config.save(save_path)
+	if error != OK:
+		push_warning("Einstellungen konnten nicht gespeichert werden (Fehler %d)" % error)
+
+
+func load_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(save_path) != OK:
+		return # Noch nie gespeichert: Standardwerte bleiben.
+	player_count = clampi(config.get_value("match", "player_count", player_count), MIN_PLAYERS, MAX_PLAYERS)
+	rounds_to_win = config.get_value("match", "rounds_to_win", rounds_to_win)
+	split_horizontal = config.get_value("match", "split_horizontal", split_horizontal)
+	power_ups_enabled = config.get_value("match", "power_ups_enabled", power_ups_enabled)
+	arena_choice = clampi(config.get_value("match", "arena_choice", arena_choice), -1, ARENAS.size() - 1)
+	master_volume = config.get_value("audio", "master_volume", master_volume)
+	sfx_volume = config.get_value("audio", "sfx_volume", sfx_volume)
+	music_volume = config.get_value("audio", "music_volume", music_volume)
+	fullscreen = config.get_value("video", "fullscreen", fullscreen)
+	vsync = config.get_value("video", "vsync", vsync)
+	msaa = clampi(config.get_value("video", "msaa", msaa), 0, MSAA_LEVELS.size() - 1)
+	shadows = config.get_value("video", "shadows", shadows)
+	screen_shake = clampf(config.get_value("game", "screen_shake", screen_shake), 0.0, 1.0)
+	hitstop = config.get_value("game", "hitstop", hitstop)
+	for i in key_bindings.size():
+		var saved: Variant = config.get_value("keys", "player%d" % (i + 1), null)
+		if _is_valid_scheme(saved):
+			key_bindings[i] = saved
+
+
+## Gespeicherte Belegung nur übernehmen, wenn alle Aktionen eine Taste haben.
+func _is_valid_scheme(scheme: Variant) -> bool:
+	if not scheme is Dictionary:
+		return false
+	for action in KEY_ACTIONS:
+		var keys: Variant = scheme.get(action)
+		if not keys is Array or keys.is_empty():
+			return false
+	return true
+
+
+func _set_bus_volume(bus: StringName, volume: float, base_db: float) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return
+	AudioServer.set_bus_mute(index, volume <= 0.001)
+	AudioServer.set_bus_volume_db(index, base_db + linear_to_db(maxf(volume, 0.001)))

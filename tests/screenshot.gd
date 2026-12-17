@@ -8,6 +8,7 @@ extends Node
 ##   SHOT_TIME    = Sekunden bis zum Foto (Standard: 5)
 ##   SHOT_DASH    = 1: Spieler 1 dasht nach 3,6 s
 ##   SHOT_ARENA   = Index in GameSettings.ARENAS (Standard: 0)
+##   SHOT_OPTIONS = 1: im Menü die Optionen öffnen (mit SHOT_SCENE=menu)
 
 var _time := 0.0
 var _shot_time := 5.0
@@ -30,6 +31,8 @@ func _ready() -> void:
 		else "res://scenes/main.tscn"
 	_main = load(scene).instantiate()
 	add_child(_main)
+	if OS.get_environment("SHOT_OPTIONS") == "1" and _main.has_method("_open_options"):
+		_main._open_options.call_deferred()
 
 
 func _process(delta: float) -> void:

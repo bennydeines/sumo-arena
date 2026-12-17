@@ -69,7 +69,7 @@ func _fit_fov_to_aspect() -> void:
 
 ## Lässt die Kamera wackeln. amount 0.2 = leicht, 0.5 = kräftig, 1.0 = maximal.
 func add_trauma(amount: float) -> void:
-	_trauma = minf(_trauma + amount, 1.0)
+	_trauma = minf(_trauma + amount * GameSettings.screen_shake, 1.0)
 
 
 ## Springt ohne Glättung an die Zielposition, z. B. beim Rundenstart.

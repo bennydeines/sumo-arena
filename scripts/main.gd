@@ -32,6 +32,8 @@ var _round_time := 0.0
 var _round := 0
 var _match_winner: SumoPlayer = null
 var _paused := false
+var _options: OptionsMenu
+var _viewports: Array[SubViewport] = []
 var _text_before_pause := ["", "", Color.WHITE]
 var _last_countdown_number := 0
 var _shrink_announced := false
@@ -65,6 +67,7 @@ func _ready() -> void:
 	_create_power_up_spawner()
 	_assign_controls()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	GameSettings.settings_changed.connect(_on_settings_changed)
 	Sfx.play_music()
 	_start_round()
 
@@ -123,6 +126,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _options != null:
+		return # Das Optionsmenü kümmert sich selbst um die Eingaben.
 	var start := _key_pressed(event, [KEY_ESCAPE]) or _pad_pressed(event, JOY_BUTTON_START)
 	var confirm := _key_pressed(event, [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]) \
 		or _pad_pressed(event, JOY_BUTTON_A)
@@ -141,6 +146,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_paused(false)
 		elif back:
 			_go_to_menu()
+		elif _key_pressed(event, [KEY_O]) or _pad_pressed(event, JOY_BUTTON_Y):
+			_open_options()
 	elif start:
 		_set_paused(true)
 
@@ -225,9 +232,29 @@ func _set_paused(paused: bool) -> void:
 	if paused:
 		_text_before_pause = [_center_label.text, _hint_label.text,
 			_center_label.get_theme_color("font_color")]
-		_show_text("PAUSE", "Esc / Start: weiter        Rücktaste / Back: Hauptmenü")
+		_show_text("PAUSE", "Esc / Start: weiter     O / Y: Optionen     Rücktaste / Back: Hauptmenü")
 	else:
 		_show_text(_text_before_pause[0], _text_before_pause[1], _text_before_pause[2])
+
+
+func _open_options() -> void:
+	_options = OptionsMenu.new()
+	_options.closed.connect(_on_options_closed)
+	add_child(_options)
+	_center_label.visible = false
+	_hint_label.visible = false
+
+
+func _on_options_closed() -> void:
+	_options = null
+	_center_label.visible = true
+	_hint_label.visible = true
+	_assign_controls() # Tastenbelegung kann sich geändert haben
+
+
+func _on_settings_changed() -> void:
+	for viewport in _viewports:
+		viewport.msaa_3d = GameSettings.get_msaa()
 
 
 func _go_to_menu() -> void:
@@ -396,7 +423,7 @@ func _schedule_splash(position: Vector3, velocity: Vector3) -> void:
 ## Hitstop: Das Spiel steht für einen Sekundenbruchteil fast still. Das macht
 ## Treffer spürbar wuchtiger.
 func _hitstop() -> void:
-	if _hitstop_active:
+	if _hitstop_active or not GameSettings.hitstop:
 		return
 	_hitstop_active = true
 	Engine.time_scale = HITSTOP_SCALE
@@ -444,7 +471,8 @@ func _build_screens(count: int) -> void:
 
 		var viewport := SubViewport.new()
 		viewport.world_3d = arena.get_world_3d()
-		viewport.msaa_3d = Viewport.MSAA_4X
+		viewport.msaa_3d = GameSettings.get_msaa()
+		_viewports.append(viewport)
 		container.add_child(viewport)
 
 		var camera := FollowCamera.new()
