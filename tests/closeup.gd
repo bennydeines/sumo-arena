@@ -15,3 +15,19 @@ func _ready() -> void:
 	add_child(camera)
 	camera.position = Vector3(0, 1.6, 5.2)
 	camera.look_at(Vector3(0, 0.7, 0))
+
+
+var _frames := 0
+
+
+## Mit der Umgebungsvariablen CLOSEUP_SHOT=datei.png: nach 50 Bildern Foto, dann Ende.
+func _process(_delta: float) -> void:
+	var path := OS.get_environment("CLOSEUP_SHOT")
+	if path.is_empty():
+		return
+	_frames += 1
+	if _frames == 50:
+		set_process(false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(path)
+		get_tree().quit()

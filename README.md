@@ -94,6 +94,7 @@ scripts/
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
   player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
   sumo_figure.gd       Die sichtbare Sumo-Figur und ihre Animationen
+  shader_warmup.gd     Übersetzt Shader beim Rundenstart (gegen Hänger mitten im Spiel)
   player_controls.gd   Tastatur- und Gamepad-Eingaben, Verteilung der Geräte
   key_state.gd         Autoload: linke und rechte Shift-/Strg-Taste getrennt erkennen
   follow_camera.gd     Verfolgerkamera je Spieler
@@ -115,6 +116,7 @@ tests/
   power_up_test.tscn   Test aller Power-ups ohne Grafik
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
   options_test.tscn    Test der Optionen (Tastenbelegung, Geräte, geteilte Tastatur)
+  benchmark.tscn       Leistungsmessung: Bildzeiten, Draw Calls, Hänger
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
   closeup.tscn         Nahaufnahme der Figuren (im Editor mit F6 starten)
 ```
@@ -166,7 +168,8 @@ Erreichbar im Hauptmenü und in der Pause (O / Y). Änderungen wirken sofort und
 werden beim Schließen gespeichert, ebenso die Match-Einstellungen aus dem Hauptmenü.
 
 - **Audio**: Gesamt-, Effekt- und Musiklautstärke
-- **Grafik**: Vollbild, VSync, Kantenglättung (Aus/2x/4x/8x), Schatten
+- **Grafik**: Vollbild, VSync, Kantenglättung (Aus/2x/4x/8x), Schatten (Aus/Schnell/Schön),
+  3D-Auflösung (100/85/70/50 %)
 - **Spielgefühl**: Stärke des Bildschirmwackelns (0 % = aus), Hitstop an/aus
 - **Eingabegeräte**: wer womit spielt (siehe oben unter Steuerung)
 - **Tastenbelegung Tastatur links und rechts**: Taste anklicken, neue Taste drücken.
@@ -230,6 +233,33 @@ Alle wichtigen Werte sind `@export`-Variablen und im **Inspector** einstellbar:
 Faustregel: Wirkt der Dash zu stark, senke zuerst `dash_push_bonus`.
 Rutschen die Ringer zu sehr, erhöhe `ground_drag`.
 
+## Leistung
+
+Gemessen mit `tests/benchmark.tscn` (siehe unten), 2 Spieler. Der Container hatte keine
+Grafikkarte, deshalb sind die Millisekunden nur untereinander vergleichbar. Die
+Zeichenbefehle (Draw Calls) gelten überall gleich:
+
+| Änderung | vorher | nachher |
+|---|---|---|
+| Shader beim Rundenstart vorwärmen (`shader_warmup.gd`) | 0,5–0,8 s Hänger beim ersten Dash, 0,12 s beim ersten Power-up | keine Hänger |
+| Figur: ein Netz pro Gelenk statt 35 Einzelteilen | 292 Draw Calls pro Bild | 158 |
+| Schatten „Schnell“ (Option) | 146 ms | 107 ms, sieht fast gleich aus |
+| Schatten „Aus“ + Kantenglättung „Aus“ (Option) | 146 ms | 32 ms |
+
+Ruckelt es auf einem Rechner: zuerst Schatten auf „Schnell“, dann Kantenglättung
+auf 2x oder Aus, dann die 3D-Auflösung senken. Gerade auf Laptops mit hochauflösendem
+Bildschirm zeichnet der Browser sehr viele Pixel, dort hilft die 3D-Auflösung am meisten.
+
+Regeln für neuen Code, damit es flüssig bleibt:
+- Was neu im Bild auftaucht (neuer Effekt, neues Material), in `shader_warmup.gd`
+  eintragen. Sonst gibt es beim ersten Auftauchen einen Hänger.
+- Viele kleine Teile, die sich gemeinsam bewegen, zu einem Netz zusammenfassen
+  (wie in `sumo_figure.gd`). Jedes Teil kostet pro Splitscreen-Hälfte einen Draw Call.
+- Netze und Materialien nicht bei jedem Treffer neu bauen, sondern zwischenspeichern
+  (wie in `effects.gd`).
+- Nach Änderungen an Grafik oder Code, der jedes Bild läuft: `benchmark.tscn` vorher
+  und nachher laufen lassen, abwechselnd und mindestens zweimal.
+
 ## Tests
 
 Ohne Grafik (prüft Rundenablauf, Pause, Punktevergabe):
@@ -243,6 +273,11 @@ Power-ups einzeln prüfen: `godot --headless --fixed-fps 60 res://tests/power_up
 Optionen prüfen: `godot --headless --fixed-fps 60 res://tests/options_test.tscn`
 
 Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn`
+
+Leistung messen (braucht ein Fenster, also ohne `--headless`):
+`godot --rendering-method gl_compatibility --fixed-fps 60 res://tests/benchmark.tscn`.
+Gibt Schnitt, p95, das schlimmste Bild, Draw Calls und jeden Hänger mit dem Ereignis
+davor aus. `BENCH_PLAYERS=4` für 4 Spieler, `BENCH_TIME=20` für die Dauer in Sekunden.
 
 Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lassen sich Spielerzahl und Arena wählen. Exit-Code 0 bedeutet bestanden.
 

@@ -47,8 +47,13 @@ var _squash := 0.0
 var _squash_velocity := 0.0
 var _base_rotation := Vector3.ZERO
 
+## Teile, die noch zu einem Netz pro Gelenk verschmolzen werden: Gelenk -> [[Material, Netz, Transform]].
+var _pending_parts := {}
+
 static var _mesh_cache := {}
 static var _shared_materials := {}
+## Verschmolzene Netze pro Gelenk (gleiche Form für alle Figuren, nur die Farben unterscheiden sich).
+static var _merged_cache := {}
 
 
 func _init(belt_color := Color(0.9, 0.3, 0.2)) -> void:
@@ -263,6 +268,7 @@ func _build(belt_color: Color) -> void:
 		_part(_head, _sphere(0.045), cheek, Vector3(side * 0.12, -0.075, -0.145), Vector3(1, 0.7, 0.5))
 		_part(_head, _sphere(0.05), _skin_material, Vector3(side * 0.2, 0.0, 0.0), Vector3(0.5, 1, 0.8))
 	_part(_head, _box(Vector3(0.07, 0.014, 0.02)), dark, Vector3(0, -0.1, -0.185))
+	_merge_parts()
 
 
 func _node(parent: Node3D, position_: Vector3) -> Node3D:
@@ -272,16 +278,76 @@ func _node(parent: Node3D, position_: Vector3) -> Node3D:
 	return node
 
 
+## Merkt sich ein Teil (Form, Material, Lage im Gelenk). Gezeichnet wird es erst
+## von _merge_parts(), zusammen mit allen anderen Teilen desselben Gelenks.
 func _part(parent: Node3D, mesh: Mesh, material: Material, position_: Vector3,
-		scale_ := Vector3.ONE, rotation_ := Vector3.ZERO) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.mesh = mesh
-	part.material_override = material
-	part.position = position_
-	part.rotation = rotation_
-	part.scale = scale_
-	parent.add_child(part)
-	return part
+		scale_ := Vector3.ONE, rotation_ := Vector3.ZERO) -> void:
+	var basis := Basis.from_euler(rotation_) * Basis.from_scale(scale_)
+	if not _pending_parts.has(parent):
+		_pending_parts[parent] = []
+	_pending_parts[parent].append([material, mesh, Transform3D(basis, position_)])
+
+
+## Leistung: Pro Gelenk entsteht EIN Netz mit einer Fläche pro Material, statt
+## eines eigenen MeshInstance3D pro Teil. Das spart rund zwei Drittel der
+## Zeichenbefehle (wichtig im Browser und im Splitscreen) und sieht gleich aus.
+func _merge_parts() -> void:
+	var joint_index := 0
+	for joint: Node3D in _pending_parts:
+		var materials: Array[Material] = []
+		var groups := {} # Material -> [[Netz, Transform]]
+		for part: Array in _pending_parts[joint]:
+			if not groups.has(part[0]):
+				groups[part[0]] = []
+				materials.append(part[0])
+			groups[part[0]].append([part[1], part[2]])
+		if not _merged_cache.has(joint_index):
+			var merged := ArrayMesh.new()
+			for material in materials:
+				merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _merge_arrays(groups[material]))
+			_merged_cache[joint_index] = merged
+		var instance := MeshInstance3D.new()
+		instance.mesh = _merged_cache[joint_index]
+		for i in materials.size():
+			instance.set_surface_override_material(i, materials[i])
+		joint.add_child(instance)
+		joint_index += 1
+	_pending_parts.clear()
+
+
+## Hängt mehrere Netze (je mit eigener Lage) zu einem zusammen.
+## Normalen werden wie im Shader mit der inversen transponierten Matrix gedreht,
+## damit das Licht genau wie bei Einzelteilen fällt.
+static func _merge_arrays(parts: Array) -> Array:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for part: Array in parts:
+		var arrays := (part[0] as Mesh).surface_get_arrays(0)
+		var xform: Transform3D = part[1]
+		var normal_basis := xform.basis.inverse().transposed()
+		var base := vertices.size()
+		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+			vertices.append(xform * vertex)
+		for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
+			normals.append((normal_basis * normal).normalized())
+		var part_tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+		for i in range(0, part_tangents.size(), 4):
+			var tangent := (xform.basis * Vector3(part_tangents[i], part_tangents[i + 1], part_tangents[i + 2])).normalized()
+			tangents.append_array([tangent.x, tangent.y, tangent.z, part_tangents[i + 3]])
+		uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
+		for index: int in arrays[Mesh.ARRAY_INDEX]:
+			indices.append(base + index)
+	var result := []
+	result.resize(Mesh.ARRAY_MAX)
+	result[Mesh.ARRAY_VERTEX] = vertices
+	result[Mesh.ARRAY_NORMAL] = normals
+	result[Mesh.ARRAY_TANGENT] = tangents
+	result[Mesh.ARRAY_TEX_UV] = uvs
+	result[Mesh.ARRAY_INDEX] = indices
+	return result
 
 
 static func _make_material(color: Color, roughness: float) -> StandardMaterial3D:

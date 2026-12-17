@@ -26,6 +26,8 @@ enum WindPhase { CALM, WARNING, BLOWING }
 @export var edge_width := 0.6
 ## Höhe, in der die Spieler über der Plattform starten.
 @export var spawn_height := 1.2
+## Schattenreichweite bei Schattenqualität "Schnell" (Meter ab Kamera).
+@export var fast_shadow_distance := 40.0
 
 @export_group("Boden")
 ## Faktor auf die Bodenbremse der Spieler. Klein = rutschig (Eis).
@@ -159,10 +161,24 @@ func get_spawn_points(count: int) -> Array[Vector3]:
 
 
 ## Schatten aus den Optionen übernehmen.
+## "Schnell": eine einzige Schattenstufe, die nur die Arena abdeckt. Sieht fast
+## gleich aus, die Schattenkarte muss aber pro Bild und Splitscreen-Hälfte nur
+## einmal statt viermal gezeichnet werden.
 func _apply_graphics_settings() -> void:
 	for child in get_children():
-		if child is DirectionalLight3D:
-			child.shadow_enabled = GameSettings.shadows
+		var light := child as DirectionalLight3D
+		if light == null:
+			continue
+		if not light.has_meta("fine_distance"):
+			light.set_meta("fine_distance", light.directional_shadow_max_distance)
+			light.set_meta("fine_mode", light.directional_shadow_mode)
+		light.shadow_enabled = GameSettings.shadow_quality != GameSettings.SHADOW_OFF
+		if GameSettings.shadow_quality == GameSettings.SHADOW_FAST:
+			light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			light.directional_shadow_max_distance = fast_shadow_distance
+		else:
+			light.directional_shadow_mode = light.get_meta("fine_mode")
+			light.directional_shadow_max_distance = light.get_meta("fine_distance")
 
 
 func _set_wind_phase(phase: WindPhase) -> void:

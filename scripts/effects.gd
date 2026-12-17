@@ -8,6 +8,11 @@ extends RefCounted
 const SAND := Color(0.85, 0.72, 0.5)
 const WATER := Color(0.75, 0.9, 1.0)
 
+## Leistung: Netze und Kurve werden einmal gebaut und wiederverwendet, statt bei
+## jedem Treffer neu (das sparte Arbeit und neue Grafikpuffer bei jedem Effekt).
+static var _mesh_cache := {}
+static var _shrink_curve: Curve
+
 
 ## Funken und Brocken bei einem Zusammenstoß. strong = Dash-Treffer.
 static func impact(parent: Node, position: Vector3, color: Color, strong: bool) -> void:
@@ -102,6 +107,9 @@ static func burst(parent: Node, position: Vector3, color: Color, amount: int, sp
 
 ## Kleine Kugeln als Partikel. glow = leuchtend (mit Glow im Environment).
 static func particle_mesh(color: Color, glow: bool, glow_energy := 2.0) -> Mesh:
+	var key := "%s|%s|%s" % [color, glow, glow_energy]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	if glow:
@@ -114,12 +122,16 @@ static func particle_mesh(color: Color, glow: bool, glow_energy := 2.0) -> Mesh:
 	mesh.radial_segments = 8
 	mesh.rings = 4
 	mesh.material = material
+	_mesh_cache[key] = mesh
 	return mesh
 
 
 ## Partikel schrumpfen über ihre Lebenszeit auf 0.
 static func shrink_curve() -> Curve:
+	if _shrink_curve:
+		return _shrink_curve
 	var curve := Curve.new()
+	_shrink_curve = curve
 	curve.add_point(Vector2(0.0, 1.0))
 	curve.add_point(Vector2(0.7, 0.8))
 	curve.add_point(Vector2(1.0, 0.0))

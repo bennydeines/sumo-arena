@@ -137,7 +137,12 @@ func _build() -> void:
 	_check_row("Vollbild", "fullscreen")
 	_check_row("VSync (gegen Bildreißen)", "vsync")
 	_choice_row("Kantenglättung", "msaa", ["Aus", "2x", "4x", "8x"])
-	_check_row("Schatten", "shadows")
+	_choice_row("Schatten", "shadow_quality", ["Aus", "Schnell", "Schön"])
+	_choice_row("3D-Auflösung", "render_scale", ["100 %", "85 %", "70 %", "50 %"])
+	_rows.add_child(_label(
+		"Ruckelt es? Zuerst Schatten auf \"Schnell\", dann Kantenglättung auf 2x oder Aus,\n" +
+		"dann die 3D-Auflösung senken (die Anzeigen am Bildrand bleiben scharf).",
+		16, Color(1, 1, 1, 0.7)))
 
 	_section("Spielgefühl")
 	_slider_row("Bildschirmwackeln", "screen_shake")

@@ -66,6 +66,12 @@ const DEVICE_KEYBOARD_LEFT := -2
 const DEVICE_KEYBOARD_RIGHT := -3
 ## Lautstärke des Music-Busses bei 100 % (Musik soll hinter den Effekten bleiben).
 const MUSIC_BASE_DB := -8.0
+## Schattenqualität: Aus, Schnell (eine Stufe, nur so weit wie die Arena), Schön (vier Stufen).
+const SHADOW_OFF := 0
+const SHADOW_FAST := 1
+const SHADOW_FINE := 2
+## 3D-Auflösung: Index -> Anteil der Bildschirmauflösung (Schrift bleibt immer scharf).
+const RENDER_SCALES: Array[float] = [1.0, 0.85, 0.7, 0.5]
 ## Kantenglättung: Index -> Viewport.MSAA-Wert.
 const MSAA_LEVELS: Array[int] = [
 	Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
@@ -88,7 +94,9 @@ var fullscreen := false
 var vsync := true
 ## Index in MSAA_LEVELS.
 var msaa := 2
-var shadows := true
+var shadow_quality := SHADOW_FINE
+## Index in RENDER_SCALES.
+var render_scale := 0
 ## 0 = kein Bildschirmwackeln, 1 = volle Stärke.
 var screen_shake := 1.0
 var hitstop := true
@@ -159,7 +167,8 @@ func reset_options() -> void:
 	fullscreen = false
 	vsync = true
 	msaa = 2
-	shadows = true
+	shadow_quality = SHADOW_FINE
+	render_scale = 0
 	screen_shake = 1.0
 	hitstop = true
 	reset_key_bindings()
@@ -180,6 +189,10 @@ func apply_settings() -> void:
 	settings_changed.emit()
 
 
+func get_render_scale() -> float:
+	return RENDER_SCALES[clampi(render_scale, 0, RENDER_SCALES.size() - 1)]
+
+
 func get_msaa() -> Viewport.MSAA:
 	return MSAA_LEVELS[clampi(msaa, 0, MSAA_LEVELS.size() - 1)] as Viewport.MSAA
 
@@ -197,7 +210,8 @@ func save_settings() -> void:
 	config.set_value("video", "fullscreen", fullscreen)
 	config.set_value("video", "vsync", vsync)
 	config.set_value("video", "msaa", msaa)
-	config.set_value("video", "shadows", shadows)
+	config.set_value("video", "shadow_quality", shadow_quality)
+	config.set_value("video", "render_scale", render_scale)
 	config.set_value("game", "screen_shake", screen_shake)
 	config.set_value("game", "hitstop", hitstop)
 	config.set_value("keys", "version", KEYS_VERSION)
@@ -225,7 +239,11 @@ func load_settings() -> void:
 	fullscreen = config.get_value("video", "fullscreen", fullscreen)
 	vsync = config.get_value("video", "vsync", vsync)
 	msaa = clampi(config.get_value("video", "msaa", msaa), 0, MSAA_LEVELS.size() - 1)
-	shadows = config.get_value("video", "shadows", shadows)
+	# Ältere Dateien kennen nur "Schatten an/aus".
+	var old_shadows: bool = config.get_value("video", "shadows", true)
+	shadow_quality = clampi(config.get_value("video", "shadow_quality",
+		SHADOW_FINE if old_shadows else SHADOW_OFF), SHADOW_OFF, SHADOW_FINE)
+	render_scale = clampi(config.get_value("video", "render_scale", render_scale), 0, RENDER_SCALES.size() - 1)
 	screen_shake = clampf(config.get_value("game", "screen_shake", screen_shake), 0.0, 1.0)
 	hitstop = config.get_value("game", "hitstop", hitstop)
 	if config.get_value("keys", "version", 1) == KEYS_VERSION:

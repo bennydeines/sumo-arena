@@ -66,6 +66,8 @@ func _ready() -> void:
 	_spawn_players(count)
 	_create_power_up_spawner()
 	_assign_controls()
+	# Shader jetzt übersetzen statt beim ersten Dash (sonst kurzer Hänger).
+	ShaderWarmup.start(self, arena)
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	GameSettings.settings_changed.connect(_on_settings_changed)
 	Sfx.play_music()
@@ -256,6 +258,7 @@ func _on_options_closed() -> void:
 func _on_settings_changed() -> void:
 	for viewport in _viewports:
 		viewport.msaa_3d = GameSettings.get_msaa()
+		viewport.scaling_3d_scale = GameSettings.get_render_scale()
 
 
 func _go_to_menu() -> void:
@@ -467,6 +470,7 @@ func _build_screens(count: int) -> void:
 		var viewport := SubViewport.new()
 		viewport.world_3d = arena.get_world_3d()
 		viewport.msaa_3d = GameSettings.get_msaa()
+		viewport.scaling_3d_scale = GameSettings.get_render_scale()
 		_viewports.append(viewport)
 		container.add_child(viewport)
 
