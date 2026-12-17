@@ -112,8 +112,9 @@ static func key_name(binding: int) -> String:
 	var name: String
 	if KEY_NAMES.has(code):
 		name = KEY_NAMES[code]
-	elif DisplayServer.get_name() == "headless":
-		# Ohne Fenster (Tests mit --headless) gibt es kein Tastaturlayout zum Nachschlagen.
+	elif DisplayServer.get_name() == "headless" or OS.has_feature("web"):
+		# Ohne Fenster (Tests mit --headless) und im Browser kann Godot das
+		# Tastaturlayout nicht nachschlagen: Dann gilt die US-Beschriftung.
 		name = OS.get_keycode_string(code)
 	else:
 		var label := DisplayServer.keyboard_get_label_from_physical(code as Key)

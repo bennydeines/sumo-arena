@@ -112,9 +112,11 @@ func _build_ui() -> void:
 	_options_button = _make_button("Optionen")
 	_options_button.pressed.connect(_open_options)
 	left.add_child(_options_button)
-	var quit_button := _make_button("Beenden")
-	quit_button.pressed.connect(get_tree().quit)
-	left.add_child(quit_button)
+	# Im Browser gibt es nichts zu beenden: Tab schließen reicht.
+	if not OS.has_feature("web"):
+		var quit_button := _make_button("Beenden")
+		quit_button.pressed.connect(get_tree().quit)
+		left.add_child(quit_button)
 
 	left.add_child(_spacer(2))
 	_pad_label = _make_label("", 18, Color(1, 1, 1, 0.85))

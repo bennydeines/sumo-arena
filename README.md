@@ -5,7 +5,23 @@ Jeder Spieler ist ein Sumo-Ringer auf einer schwebenden Plattform. Stoß die and
 herunter. Wer als Letzter steht, gewinnt die Runde. Nach 20 Sekunden schrumpft die
 Arena. Wer zuerst 3 Runden gewinnt (im Menü einstellbar), ist Sumo-Champion.
 
-## Loslegen
+## Im Browser spielen
+
+**https://bennydeines.github.io/sumo-arena/**
+
+Einmal ins Bild klicken (dann startet auch der Ton), Controller einmal einen Knopf
+drücken lassen, los. Läuft in Chrome, Edge und Firefox, am besten mit Grafikkarte.
+Einstellungen speichert der Browser.
+
+Die Seite baut sich bei jedem Push auf `main` selbst neu
+(`.github/workflows/web.yml`, dauert ein paar Minuten). Selbst bauen:
+`GODOT=/pfad/zu/godot tools/build_web.sh` → `build/web`. Zum lokalen Testen einen
+kleinen Webserver starten (`python -m http.server` im Ordner `build/web`), per
+Doppelklick auf `index.html` geht es nicht.
+
+Unterschiede zur PC-Version: einfacherer Renderer (Compatibility), kein „Beenden“-Knopf,
+Tastennamen in US-Beschriftung (auf QWERTZ steht bei Z/Y also das Gegenteil).
+
 
 1. **Godot 4.8** (Standard-Version, nicht .NET) herunterladen: https://godotengine.org/download
    Godot muss nicht installiert werden: entpacken und starten.
@@ -90,6 +106,10 @@ scripts/
 audio/                 Soundeffekte und Musik (WAV)
 tools/
   generate_sounds.py   Erzeugt alle Sounds neu
+  build_web.sh         Baut die Browser-Version nach build/web
+.github/workflows/
+  web.yml              Baut die Browser-Version und stellt sie auf GitHub Pages
+export_presets.cfg     Export-Einstellungen (Web)
 tests/
   smoke_test.tscn      Automatischer Test ohne Grafik (siehe unten)
   power_up_test.tscn   Test aller Power-ups ohne Grafik

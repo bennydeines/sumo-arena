@@ -26,8 +26,15 @@ KeyState="*res://scripts/key_state.gd"
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
+; Im Browser ist das Fenster beliebig groß: Oberfläche mitskalieren.
+window/stretch/mode.web="canvas_items"
+window/stretch/aspect.web="expand"
 
 [physics]
 
 3d/physics_engine="Jolt Physics"
 common/physics_interpolation=true
+
+[rendering]
+
+renderer/rendering_method.web="gl_compatibility"
