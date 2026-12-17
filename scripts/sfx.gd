@@ -23,6 +23,14 @@ const SOUNDS := {
 	&"powerdown": preload("res://audio/powerdown.wav"),
 	&"shockwave": preload("res://audio/shockwave.wav"),
 	&"wind": preload("res://audio/wind.wav"),
+	&"grab": preload("res://audio/grab.wav"),
+	&"throw": preload("res://audio/throw.wav"),
+	&"block": preload("res://audio/block.wav"),
+	&"tachiai": preload("res://audio/tachiai.wav"),
+	&"foul": preload("res://audio/foul.wav"),
+	&"djump": preload("res://audio/djump.wav"),
+	&"boing": preload("res://audio/boing.wav"),
+	&"whack": preload("res://audio/whack.wav"),
 }
 const MUSIC := preload("res://audio/music_taiko.wav")
 ## So viele Sounds können gleichzeitig klingen.

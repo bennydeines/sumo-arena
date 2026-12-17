@@ -17,6 +17,8 @@ const SCREEN_GAP := 4
 ## Hitstop: So lange friert das Spiel bei einem Dash-Treffer fast ein (Sekunden).
 const HITSTOP_TIME := 0.07
 const HITSTOP_SCALE := 0.05
+## Fehlstart: So lange vor "LOS!" darf man nicht dashen (Sekunden).
+const FALSE_START_WINDOW := 0.6
 ## Schockwelle: Reichweite (m) und Stoß in der Mitte bzw. am Rand (m/s).
 const SHOCKWAVE_RADIUS := 8.0
 const SHOCKWAVE_PUSH_NEAR := 15.0
@@ -42,6 +44,7 @@ var _hitstop_active := false
 var _score_labels: Array[Label] = []
 var _device_labels: Array[Label] = []
 var _dash_bars: Array[ProgressBar] = []
+var _grab_bars: Array[ProgressBar] = []
 var _out_labels: Array[Label] = []
 var _power_labels: Array[Label] = []
 var _spawner: PowerUpSpawner
@@ -60,6 +63,7 @@ func _ready() -> void:
 	add_child(arena)
 	arena.wind_warning.connect(_on_wind_warning)
 	arena.wind_started.connect(_on_wind_started)
+	arena.obstacle_hit.connect(_on_obstacle_hit)
 	var count := clampi(GameSettings.player_count, GameSettings.MIN_PLAYERS, GameSettings.MAX_PLAYERS)
 	_build_screens(count)
 	_build_overlay()
@@ -81,6 +85,8 @@ func _process(delta: float) -> void:
 	match _state:
 		State.COUNTDOWN:
 			var left := COUNTDOWN_TIME - _state_time
+			for player in players:
+				player.watch_false_start = left < FALSE_START_WINDOW
 			if left > 0.0:
 				var number := ceili(left)
 				if number != _last_countdown_number:
@@ -98,6 +104,7 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_round_time += delta
 			arena.update_shrink(_round_time)
+			arena.update_obstacles(_round_time)
 			arena.update_weather(_round_time, delta)
 			_spawner.update(_round_time)
 			if _state_time > GO_TEXT_TIME:
@@ -285,6 +292,7 @@ func _spawn_players(count: int) -> void:
 		player.bumped.connect(_on_player_bumped)
 		player.eliminated.connect(_on_player_eliminated)
 		player.power_up_ended.connect(_on_power_up_ended)
+		player.technique.connect(_on_player_technique)
 		players.append(player)
 		scores.append(0)
 
@@ -338,6 +346,55 @@ func _on_player_bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float
 		Sfx.play(&"bump", volume, 1.0, 0.15)
 		Effects.impact(self, contact, attacker.color, false)
 		_camera_of(victim).add_trauma(clampf(strength * 0.05, 0.05, 0.25))
+
+
+## Techniken: Sound, Schriftzug über dem Kopf, Wackeln.
+func _on_player_technique(player: SumoPlayer, kind: StringName, other: SumoPlayer) -> void:
+	var head := player.global_position + Vector3.UP * 1.6
+	match kind:
+		&"windup":
+			Sfx.play(&"grab", -3.0, 1.0, 0.1)
+		&"throw":
+			Sfx.play(&"throw", 0.0, 1.0, 0.08)
+			Effects.impact(self, other.global_position, player.color, true)
+			Effects.popup_text(self, head, "Wurf!", player.color.lightened(0.4), true)
+			_camera_of(other).add_trauma(0.6)
+			_camera_of(player).add_trauma(0.3)
+			_hitstop()
+		&"whiff":
+			Effects.popup_text(self, head, "daneben", Color(0.75, 0.75, 0.75))
+		&"brace":
+			Sfx.play(&"bump", -10.0, 0.7, 0.05)
+			Effects.dust(self, player.global_position + Vector3.DOWN * 0.45)
+		&"block":
+			Sfx.play(&"block", -2.0, 1.0, 0.08)
+			Effects.impact(self, (player.global_position + other.global_position) / 2.0, Color.WHITE, false)
+			Effects.popup_text(self, head, "Gestemmt!", Color(0.85, 0.9, 1.0))
+			_camera_of(player).add_trauma(0.2)
+		&"counter":
+			Sfx.play(&"block", 0.0, 0.8)
+			Sfx.play(&"hit", -2.0, 1.1, 0.05)
+			Effects.impact(self, (player.global_position + other.global_position) / 2.0, player.color, true)
+			Effects.popup_text(self, head, "Konter!", Color(1.0, 0.85, 0.3), true)
+			_camera_of(other).add_trauma(0.6)
+			_camera_of(player).add_trauma(0.3)
+			_hitstop()
+		&"tachiai":
+			Sfx.play(&"tachiai")
+			Effects.popup_text(self, head, "Tachi-ai!", Color(1.0, 0.85, 0.3))
+			_camera_of(player).add_trauma(0.25)
+		&"false_start":
+			Sfx.play(&"foul")
+			Effects.popup_text(self, head, "Fehlstart!", Color(1.0, 0.35, 0.3))
+		&"air_jump":
+			Sfx.play(&"djump", -4.0, 1.0, 0.1)
+			Effects.burst(self, player.global_position + Vector3.DOWN * 0.4, Color(0.9, 0.95, 1.0), 10, 2.5, 0.2, 0.35)
+
+
+## Ein Hindernis (Prallpolster, Balken ...) hat einen Ringer getroffen.
+func _on_obstacle_hit(player: SumoPlayer, at: Vector3, strength: float) -> void:
+	Effects.impact(self, at, Color(1.0, 0.9, 0.6), strength > 6.0)
+	_camera_of(player).add_trauma(clampf(strength * 0.06, 0.15, 0.55))
 
 
 func _on_player_eliminated(player: SumoPlayer) -> void:
@@ -505,6 +562,15 @@ func _add_player_hud(cell: Control, index: int) -> void:
 	box.add_child(dash_bar)
 	_dash_bars.append(dash_bar)
 
+	# Zweiter Balken: Kraft zum Packen/Stemmen.
+	var grab_bar := ProgressBar.new()
+	grab_bar.custom_minimum_size = Vector2(160, 6)
+	grab_bar.max_value = 1.0
+	grab_bar.show_percentage = false
+	grab_bar.modulate = Color(0.9, 0.9, 0.85)
+	box.add_child(grab_bar)
+	_grab_bars.append(grab_bar)
+
 	var out_label := _make_label(44, Color.WHITE)
 	out_label.text = "AUSGESCHIEDEN"
 	out_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -542,8 +608,12 @@ func _build_overlay() -> void:
 func _update_hud() -> void:
 	for i in players.size():
 		var player := players[i]
-		_score_labels[i].text = "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
+		var score_text := "P%d   Siege %d/%d" % [i + 1, scores[i], GameSettings.rounds_to_win]
+		if player.fatigue > 0.001:
+			score_text += "   +%d %%" % roundi(player.fatigue * 100.0)
+		_score_labels[i].text = score_text
 		_dash_bars[i].value = player.get_dash_charge()
+		_grab_bars[i].value = player.get_grab_charge()
 		_out_labels[i].visible = not player.alive
 		var power_label := _power_labels[i]
 		if player.alive and player.power_kind != PowerUp.Kind.NONE:

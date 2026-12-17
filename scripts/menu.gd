@@ -5,32 +5,28 @@ const GAME_SCENE := "res://scenes/main.tscn"
 const WIN_OPTIONS: Array[int] = [1, 3, 5]
 
 const CONTROLS_TEXT := """STEUERUNG
-
 Tastatur links
   WASD bewegen · Leertaste springen
-  Shift links Dash · Q / E Kamera
-
+  Shift links Dash · F packen · Q / E Kamera
 Tastatur rechts
-  Pfeiltasten bewegen · Strg rechts springen
-  Shift rechts Dash (oder Num 0 / Num ,)
-
+  Pfeile bewegen · Shift rechts springen
+  Minus Dash · Enter packen (Ziffernblock: 0 / , / Enter)
 Controller
-  Linker Stick bewegen · A springen
-  X / RB / RT Dash · Rechter Stick Kamera
-
+  Stick bewegen · A springen · X / RB Dash
+  B / LB packen · rechter Stick Kamera
 Esc / Start: Pause · Geräte wählen: Optionen
 
-ZIEL
-Stoß alle Gegner von der Plattform.
-Wer zuletzt steht, gewinnt die Runde.
-Nach 20 Sekunden schrumpft die Arena!
-Auf der Eisscholle: rutschig, und Windböen!
+TECHNIKEN
+  Dash genau bei „LOS!“: Tachi-ai, vorher: Fehlstart
+  Packen, Gegner vorn: Wurf in Laufrichtung
+  Packen, niemand vorn: Stemmen, früh = Konter
+  Dash schlägt Wurf · Stemmen schlägt Dash · Wurf schlägt Stemmen
+  In der Luft nochmal springen: Doppelsprung
 
-POWER-UPS (einfach hineinrollen)
-  Schwergewicht: kaum wegzuschieben
-  Riesenwuchs: größer und stärker
-  Turbo: schneller, Dash fast ohne Pause
-  Schockwelle: stößt alle in der Nähe weg"""
+ZIEL
+Stoß alle von der Plattform. Wer zuletzt steht, gewinnt.
+Harte Treffer machen leichter: bis +100 % Rückstoß.
+Power-ups einfach hineinrollen."""
 
 var _camera: Camera3D
 var _angle := 0.0

@@ -79,6 +79,33 @@ static func confetti(parent: Node, position: Vector3) -> void:
 
 
 ## Allgemeiner einmaliger Partikelausstoß, der sich danach selbst entfernt.
+## Schriftzug, der über einem Ringer aufploppt und nach oben wegschwebt
+## (z. B. "Wurf!", "Konter!"). Gleiche Einstellungen wie das Namensschild,
+## damit kein neuer Shader übersetzt werden muss.
+static func popup_text(parent: Node, position: Vector3, text: String, color: Color, big := false) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.pixel_size = 0.01
+	label.font_size = 96 if big else 72
+	label.outline_size = 22
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.modulate = color
+	label.outline_modulate = Color(0, 0, 0, 0.9)
+	label.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	parent.add_child(label)
+	label.global_position = position
+	label.scale = Vector3.ONE * 0.4
+	var tween := label.create_tween()
+	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "scale", Vector3.ONE, 0.2)
+	tween.parallel().tween_property(label, "global_position", position + Vector3.UP * 1.4, 0.9) \
+		.set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(label, "modulate:a", 0.0, 0.25)
+	tween.parallel().tween_property(label, "outline_modulate:a", 0.0, 0.25)
+	tween.tween_callback(label.queue_free)
+
+
 static func burst(parent: Node, position: Vector3, color: Color, amount: int, speed: float,
 		size: float, lifetime: float, glow := false, gravity := Vector3(0, -12, 0),
 		spread := 180.0) -> CPUParticles3D:

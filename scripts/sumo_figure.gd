@@ -16,6 +16,8 @@ const HAIR_COLOR := Color(0.06, 0.05, 0.06)
 const HIP_HEIGHT := 0.42
 
 enum Pose { PLAY, SHIKO, CHEER }
+## Haltung für Techniken (nur bei Pose.PLAY): Stemmen, Packen, Wurf, benommen.
+enum Stance { NONE, BRACE, GRAB, THROW, STUN }
 
 ## Welche Animation läuft. PLAY folgt den Werten unten.
 var pose := Pose.SHIKO
@@ -25,6 +27,7 @@ var grounded := true
 var dashing := false
 ## Gewünschte Blickrichtung (Eingabe). Null = in Laufrichtung schauen.
 var facing_hint := Vector3.ZERO
+var stance := Stance.NONE
 
 var _belt_material: StandardMaterial3D
 var _skin_material: StandardMaterial3D
@@ -74,6 +77,11 @@ func face_toward(direction: Vector3) -> void:
 	if direction.length_squared() > 0.0001:
 		_yaw = _yaw_of(direction)
 		rotation.y = _yaw
+
+
+## Wohin die Figur gerade schaut (waagrecht, Länge 1).
+func get_forward() -> Vector3:
+	return Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 
 
 ## Schwergewicht: Figur wird zur Metallstatue.
@@ -134,6 +142,31 @@ func _process(delta: float) -> void:
 			var wave := sin(_time * 10.0) * 0.25
 			arm_targets = [Vector3(0, 0, -2.6 + wave), Vector3(0, 0, 2.6 + wave)]
 			leg_targets = [Vector3(0, 0, -0.15 * hop), Vector3(0, 0, 0.15 * hop)]
+		Pose.PLAY when stance == Stance.STUN:
+			# Benommen: taumeln, Arme rudern.
+			var sway := sin(_time * 9.0)
+			roll = sway * 0.3
+			lean = 0.15 + cos(_time * 7.0) * 0.1
+			arm_targets = [Vector3(sway * 0.6, 0, -1.7), Vector3(-sway * 0.6, 0, 1.7)]
+			leg_targets = [Vector3(0, 0, -0.2), Vector3(0, 0, 0.2)]
+		Pose.PLAY when stance == Stance.BRACE:
+			# Stemmen: tief in die Knie, breit, Hände vorn zum Abfangen.
+			lean = -0.4
+			bob = -0.1
+			arm_targets = [Vector3(1.25, 0, -0.3), Vector3(1.25, 0, 0.3)]
+			leg_targets = [Vector3(0.25, 0, -0.5), Vector3(0.25, 0, 0.5)]
+		Pose.PLAY when stance == Stance.GRAB:
+			# Ausholen: nach vorn greifen und den Gürtel packen.
+			lean = -0.45
+			bob = -0.05
+			arm_targets = [Vector3(1.7, 0, -0.55), Vector3(1.7, 0, 0.55)]
+			leg_targets = [Vector3(-0.4, 0, -0.2), Vector3(0.3, 0, 0.2)]
+		Pose.PLAY when stance == Stance.THROW:
+			# Wurf: zur Seite drehen und durchziehen.
+			lean = -0.2
+			roll = 0.45
+			arm_targets = [Vector3(0.6, 0, -2.0), Vector3(2.0, 0, 0.9)]
+			leg_targets = [Vector3(0, 0, -0.35), Vector3(0, 0, 0.35)]
 		Pose.PLAY:
 			if dashing:
 				lean = -0.55
@@ -304,7 +337,7 @@ func _merge_parts() -> void:
 		if not _merged_cache.has(joint_index):
 			var merged := ArrayMesh.new()
 			for material in materials:
-				merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _merge_arrays(groups[material]))
+				merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MeshMerge.merge_arrays(groups[material]))
 			_merged_cache[joint_index] = merged
 		var instance := MeshInstance3D.new()
 		instance.mesh = _merged_cache[joint_index]
@@ -313,41 +346,6 @@ func _merge_parts() -> void:
 		joint.add_child(instance)
 		joint_index += 1
 	_pending_parts.clear()
-
-
-## Hängt mehrere Netze (je mit eigener Lage) zu einem zusammen.
-## Normalen werden wie im Shader mit der inversen transponierten Matrix gedreht,
-## damit das Licht genau wie bei Einzelteilen fällt.
-static func _merge_arrays(parts: Array) -> Array:
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var tangents := PackedFloat32Array()
-	var uvs := PackedVector2Array()
-	var indices := PackedInt32Array()
-	for part: Array in parts:
-		var arrays := (part[0] as Mesh).surface_get_arrays(0)
-		var xform: Transform3D = part[1]
-		var normal_basis := xform.basis.inverse().transposed()
-		var base := vertices.size()
-		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-			vertices.append(xform * vertex)
-		for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
-			normals.append((normal_basis * normal).normalized())
-		var part_tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
-		for i in range(0, part_tangents.size(), 4):
-			var tangent := (xform.basis * Vector3(part_tangents[i], part_tangents[i + 1], part_tangents[i + 2])).normalized()
-			tangents.append_array([tangent.x, tangent.y, tangent.z, part_tangents[i + 3]])
-		uvs.append_array(arrays[Mesh.ARRAY_TEX_UV])
-		for index: int in arrays[Mesh.ARRAY_INDEX]:
-			indices.append(base + index)
-	var result := []
-	result.resize(Mesh.ARRAY_MAX)
-	result[Mesh.ARRAY_VERTEX] = vertices
-	result[Mesh.ARRAY_NORMAL] = normals
-	result[Mesh.ARRAY_TANGENT] = tangents
-	result[Mesh.ARRAY_TEX_UV] = uvs
-	result[Mesh.ARRAY_INDEX] = indices
-	return result
 
 
 static func _make_material(color: Color, roughness: float) -> StandardMaterial3D:

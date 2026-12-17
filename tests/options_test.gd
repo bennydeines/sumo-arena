@@ -166,21 +166,32 @@ func _test_device_assignment() -> void:
 	GameSettings.reset_options()
 
 
-## Zwei Spieler an einer Tastatur: Shift links ist Dash links, Shift rechts Dash rechts.
+## Zwei Spieler an einer Tastatur: Shift links ist Dash links, Shift rechts Springen rechts.
 func _test_shared_keyboard() -> void:
 	GameSettings.reset_options()
 	var c := PlayerControls.for_players(2, [])
 	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_RIGHT, true)
-	_check(c[1].is_dash_held() and not c[0].is_dash_held(), "Shift rechts: nur Spieler 2 dasht")
+	_check(c[1].is_jump_held() and not c[0].is_dash_held(), "Shift rechts: nur Spieler 2 springt")
 	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_LEFT, true)
-	_check(c[0].is_dash_held() and c[1].is_dash_held(), "Beide Shift-Tasten: beide dashen")
+	_check(c[0].is_dash_held() and c[1].is_jump_held() and not c[1].is_dash_held(),
+		"Beide Shift-Tasten: links dasht, rechts springt")
 	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_RIGHT, false)
-	_check(c[0].is_dash_held() and not c[1].is_dash_held(), "Shift rechts los: nur Spieler 1 dasht")
+	_check(c[0].is_dash_held() and not c[1].is_jump_held(), "Shift rechts los: Spieler 2 springt nicht mehr")
 	await _set_sided_key(KEY_SHIFT, KEY_LOCATION_LEFT, false)
 	_check(not c[0].is_dash_held(), "Shift los: niemand dasht")
-	await _set_sided_key(KEY_CTRL, KEY_LOCATION_RIGHT, true)
-	_check(c[1].is_jump_held() and not c[0].is_jump_held(), "Strg rechts: Spieler 2 springt")
-	await _set_sided_key(KEY_CTRL, KEY_LOCATION_RIGHT, false)
+	# Strg und Alt sind nicht belegt (Strg + W schließt im Browser den Tab).
+	for scheme in GameSettings.DEFAULT_KEYS:
+		for action: String in scheme:
+			for binding: int in scheme[action]:
+				var code := PlayerControls.key_code(binding)
+				_check(code != KEY_CTRL and code != KEY_ALT and code != KEY_META,
+					"Standardbelegung ohne Strg/Alt: %s" % action)
+	await _set_sided_key(KEY_F, KEY_LOCATION_UNSPECIFIED, true)
+	_check(c[0].is_grab_held() and not c[1].is_grab_held(), "F: Spieler 1 packt")
+	await _set_sided_key(KEY_F, KEY_LOCATION_UNSPECIFIED, false)
+	await _set_sided_key(KEY_ENTER, KEY_LOCATION_UNSPECIFIED, true)
+	_check(c[1].is_grab_held() and not c[0].is_grab_held(), "Enter: Spieler 2 packt")
+	await _set_sided_key(KEY_ENTER, KEY_LOCATION_UNSPECIFIED, false)
 
 	# Neu belegen mit Seite: Strg links wird als "Strg links" gespeichert.
 	var options := OptionsMenu.new()

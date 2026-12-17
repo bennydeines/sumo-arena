@@ -6,10 +6,17 @@ extends Node3D
 ## arena_ice.tscn = Eisscholle). Die Szene braucht die Nodes Platform/Collision,
 ## Platform/Base, Platform/Surface, Platform/Rock und Water. Bodenverhalten,
 ## Schnee und Wind werden über die Exporte unten eingestellt.
+##
+## Hindernisse (scripts/obstacles/) sind einfach Kinder der Arena-Szene. Hat ein
+## Kind reset_round(), update_round(round_time) oder ein Signal hit, wird es
+## automatisch zu Rundenbeginn zurückgesetzt, jedes Bild aktualisiert bzw. gemeldet.
+## Feste Hindernisse (ArenaProp) kippen ins Wasser, wenn die Plattform unter ihnen wegschrumpft.
 
 signal wind_warning(direction: Vector3)
 signal wind_started(direction: Vector3)
 signal wind_ended
+## Ein Hindernis hat einen Ringer getroffen (für Kamerawackeln und Funken).
+signal obstacle_hit(player: SumoPlayer, at: Vector3, strength: float)
 
 enum WindPhase { CALM, WARNING, BLOWING }
 
@@ -64,6 +71,7 @@ var _wind_arrow: MeshInstance3D
 var _wind_arrow_material: StandardMaterial3D
 var _snow: CPUParticles3D
 var _rng := RandomNumberGenerator.new()
+var _obstacles: Array[Node] = []
 
 @onready var _shape: CylinderShape3D = $Platform/Collision.shape
 @onready var _base: CylinderMesh = $Platform/Base.mesh
@@ -73,6 +81,11 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+	for child in find_children("*", "", true, false):
+		if child.has_method("reset_round") or child.has_method("update_round"):
+			_obstacles.append(child)
+		if child.has_signal("hit"):
+			child.connect("hit", obstacle_hit.emit)
 	GameSettings.settings_changed.connect(_apply_graphics_settings)
 	_apply_graphics_settings()
 	if snow_enabled:
@@ -86,11 +99,25 @@ func reset() -> void:
 	set_radius(start_radius)
 	_set_wind_phase(WindPhase.CALM)
 	_next_wind_time = wind_first_delay
+	for obstacle in _obstacles:
+		if obstacle.has_method("reset_round"):
+			obstacle.reset_round()
+
+
+## Hindernisse bewegen (z. B. die Bambusmühle). Jedes Bild während der Runde.
+func update_obstacles(round_time: float) -> void:
+	for obstacle in _obstacles:
+		if obstacle.has_method("update_round"):
+			obstacle.update_round(round_time)
 
 
 func update_shrink(round_time: float) -> void:
 	var t := clampf((round_time - shrink_delay) / shrink_duration, 0.0, 1.0)
 	set_radius(lerpf(start_radius, min_radius, t))
+	# Hindernisse, unter denen der Boden wegschrumpft, kippen ins Wasser.
+	for obstacle in _obstacles:
+		if obstacle.has_method("check_edge"):
+			obstacle.check_edge(radius)
 
 
 ## Wind-Ablauf: Windstille -> Ankündigung -> Böe -> Windstille. Jedes Bild während der Runde.

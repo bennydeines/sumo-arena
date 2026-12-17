@@ -30,7 +30,8 @@ func _test_menu_cycles_arenas() -> void:
 		await get_tree().process_frame
 		seen.append(GameSettings.arena_choice_name())
 	print("Menü-Reihenfolge: ", seen)
-	_check(seen == ["Eisscholle", "Zufall", "Dohyō"], "Arena-Knopf sollte Eisscholle, Zufall, Dohyō durchlaufen")
+	_check(seen == ["Eisscholle", "Tempelgarten", "Bambusmühle", "Zufall", "Dohyō"],
+		"Arena-Knopf sollte alle Arenen, dann Zufall, dann wieder Dohyō durchlaufen")
 	menu.queue_free()
 	await get_tree().process_frame
 

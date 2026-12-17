@@ -209,6 +209,71 @@ def make_wind():
     return (band * 3.0 + howl) * swell
 
 
+# --- Techniken und Hindernisse ------------------------------------------------
+
+def make_grab():
+    """Klatschen der Hände auf den Gürtel (Packen)."""
+    d = 0.16
+    slap = lowpass(noise(d), 3500) * env_exp(d, 0.015)
+    thump = sweep(180, 90, d, curve=0.5) * env_exp(d, 0.04)
+    return slap * 1.4 + thump * 0.6
+
+
+def make_throw():
+    """Wurf: Schwung (Rauschen steigt) und dumpfer Aufprall."""
+    d = 0.55
+    cutoff = 300 + 4000 * env_ad(d, 0.35)
+    swing = lowpass(noise(d), cutoff) * env_ad(d, 0.35) * 2.0
+    body = np.tanh(2.2 * sweep(120, 45, 0.35, curve=0.4) * env_exp(0.35, 0.12))
+    return mix(d, (0.0, swing), (0.17, body))
+
+
+def make_block():
+    """Stemmen hält: hölzernes Klacken mit tiefem Nachhall."""
+    d = 0.3
+    clack = tone(620, d, 0.025, harmonics=(1.0, 0.6, 0.3)) + lowpass(noise(d), 5000) * env_exp(d, 0.006)
+    low = sweep(100, 70, d) * env_exp(d, 0.09)
+    return clack + 0.7 * low
+
+
+def make_tachiai():
+    """Perfekter Start: Taiko-Schlag mit Rand-Klack."""
+    return mix(0.7, (0.0, taiko_ka() * 0.8), (0.03, taiko_don(0.65)))
+
+
+def make_foul():
+    """Fehlstart: zwei tiefe, kratzige Töne."""
+    def buzz(f, d):
+        t = t_axis(d)
+        return np.sign(np.sin(2 * np.pi * f * t)) * env_exp(d, d * 0.6) * 0.4
+    return lowpass(mix(0.55, (0.0, buzz(180, 0.22)), (0.25, buzz(140, 0.3))), 1800)
+
+
+def make_djump():
+    """Doppelsprung: höher und luftiger als der normale Sprung."""
+    d = 0.22
+    chirp = sweep(520, 1300, d, curve=0.5) * env_exp(d, 0.07) * 0.6
+    puff = lowpass(noise(d), 2000) * env_exp(d, 0.03) * 0.5
+    return chirp + puff
+
+
+def make_boing():
+    """Taiko-Prallpolster: Trommel mit hochschnellender Tonhöhe."""
+    d = 0.5
+    t = t_axis(d)
+    freq = 90 + 160 * (1 - np.exp(-t / 0.05)) * np.exp(-t / 0.25) + 40 * np.sin(2 * np.pi * 14 * t) * np.exp(-t / 0.15)
+    body = np.sin(2 * np.pi * np.cumsum(freq) / RATE) * env_exp(d, 0.18)
+    return np.tanh(1.6 * body) + 0.3 * taiko_ka(d)
+
+
+def make_whack():
+    """Bambusbalken trifft: hohles Klonk."""
+    d = 0.35
+    hollow = tone(330, d, 0.06, harmonics=(1.0, 0.0, 0.5, 0.0, 0.25)) + tone(495, d, 0.04) * 0.5
+    crack = lowpass(noise(d), 6000) * env_exp(d, 0.008)
+    return hollow + crack
+
+
 # --- Musik: Taiko-Loop --------------------------------------------------------
 
 def taiko_don(d=0.6):
@@ -272,7 +337,10 @@ if __name__ == "__main__":
         "bump": make_bump, "hit": make_hit, "fall": make_fall, "splash": make_splash,
         "rumble": make_rumble, "win": make_win, "champion": make_champion,
         "draw": make_draw, "spawn": make_spawn, "powerup": make_powerup,
-        "powerdown": make_powerdown, "shockwave": make_shockwave, "wind": make_wind, "music_taiko": make_music,
+        "powerdown": make_powerdown, "shockwave": make_shockwave, "wind": make_wind,
+        "grab": make_grab, "throw": make_throw, "block": make_block, "tachiai": make_tachiai,
+        "foul": make_foul, "djump": make_djump, "boing": make_boing, "whack": make_whack,
+        "music_taiko": make_music,
     }
     for name, make in sounds.items():
         # Eigener fester Zufalls-Startwert pro Sound: Neue Sounds ändern alte nicht.

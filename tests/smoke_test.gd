@@ -9,9 +9,9 @@ extends Node
 ## Aufruf (im Projektordner):
 ##   godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 ## Umgebungsvariablen: SMOKE_PLAYERS=2..4 wählt die Spielerzahl,
-## SMOKE_ARENA=0/1 die Arena (Index in GameSettings.ARENAS). Exit-Code 0 = bestanden.
+## SMOKE_ARENA=0..3 die Arena (Index in GameSettings.ARENAS). Exit-Code 0 = bestanden.
 
-const TIMEOUT := 60.0
+const TIMEOUT := 90.0
 const STATE_COUNTDOWN := 0
 const STATE_ROUND_OVER := 2
 

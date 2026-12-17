@@ -2,6 +2,18 @@ class_name SumoPlayer
 extends RigidBody3D
 ## Ein Sumo-Ringer: läuft, springt, dasht und schubst Gegner von der Plattform.
 ##
+## Techniken (angelehnt an echtes Sumo):
+## - Tachi-ai: Wer direkt nach "LOS!" dasht, startet mit einem stärkeren Dash.
+##   Wer schon vorher drückt, macht einen Fehlstart und steht kurz benommen da.
+## - Packen (Uwatenage): Steht ein Gegner direkt vor einem, packt man ihn und wirft
+##   ihn nach kurzem Ausholen in die gedrückte Richtung (nach vorn oder zur Seite).
+## - Stemmen: Ohne Gegner vor sich stemmt man sich in den Boden: kaum zu schieben,
+##   aber langsam, und die Kraft reicht nur kurz. Kommt ein Dash ganz am Anfang des
+##   Stemmens, gibt es einen Konter (Hatakikomi): Der Angreifer fliegt selbst.
+##   Schere-Stein-Papier: Dash schlägt Ausholen, Stemmen schlägt Dash, Wurf schlägt Stemmen.
+## - Doppelsprung: einmal pro Luftphase, um sich an den Rand zurückzuretten.
+## - Erschöpfung: Jeder harte Treffer macht etwas leichter wegzustoßen (bis zur Runde).
+##
 ## Physikalisch ist der Ringer eine Kugel. Sichtbar ist nur die Figur
 ## (sumo_figure.gd), die immer aufrecht obendrauf sitzt.
 ##
@@ -14,6 +26,9 @@ signal dashed(player: SumoPlayer)
 signal bumped(attacker: SumoPlayer, victim: SumoPlayer, strength: float, was_dash: bool)
 ## Die Wirkung eines Power-ups ist abgelaufen.
 signal power_up_ended(player: SumoPlayer)
+## Eine Technik: kind = &"windup", &"throw", &"whiff", &"brace", &"block",
+## &"counter", &"tachiai", &"false_start" oder &"air_jump". other = Gegner oder null.
+signal technique(player: SumoPlayer, kind: StringName, other: SumoPlayer)
 
 @export_group("Bewegung")
 ## Beschleunigung am Boden (m/s²).
@@ -40,6 +55,46 @@ signal power_up_ended(player: SumoPlayer)
 @export var dash_push_bonus := 5.0
 ## Unter dieser Höhe ist man ausgeschieden.
 @export var fall_limit := -8.0
+
+@export_group("Packen und Werfen")
+## So weit darf der Gegner zwischen den Körpern entfernt sein (m).
+@export var grab_reach := 0.8
+## Ausholen vor dem Wurf (s). In der Zeit kann ein Dash den Wurf abbrechen.
+@export var throw_windup := 0.22
+## Wurfstoß (m/s) waagrecht und nach oben.
+@export var throw_push := 10.0
+@export var throw_lift := 4.5
+@export var throw_cooldown := 1.5
+## So lange ist der Geworfene ohne Kontrolle (s).
+@export var throw_stun := 0.35
+
+@export_group("Stemmen und Konter")
+## So lange reicht die Kraft zum Stemmen (s). Lädt sich danach wieder auf.
+@export var brace_max_time := 1.5
+@export var brace_recharge := 0.75
+@export var brace_cooldown := 0.5
+## Anteil der Stöße, der beim Stemmen noch ankommt.
+@export_range(0.0, 1.0) var brace_push_factor := 0.2
+## Anteil der Laufbeschleunigung beim Stemmen.
+@export_range(0.0, 1.0) var brace_move_factor := 0.25
+## So viel stärker bremst der Boden beim Stemmen.
+@export var brace_drag_factor := 3.0
+## Ein Dash in dieser Zeit nach Beginn des Stemmens wird gekontert (s).
+@export var counter_window := 0.3
+@export var counter_push := 9.0
+@export var counter_stun := 0.8
+
+@export_group("Start, Sprünge, Erschöpfung")
+## So lange nach "LOS!" zählt ein Dash als Tachi-ai (s).
+@export var tachiai_window := 0.35
+@export var tachiai_factor := 1.4
+@export var false_start_stun := 0.8
+@export var air_jump_velocity := 6.5
+## So viel leichter wird man pro Wurf oder Konter wegzustoßen (0.15 = 15 %) ...
+@export var fatigue_per_hit := 0.15
+## ... und pro Dash-Treffer.
+@export var fatigue_per_dash := 0.1
+@export var fatigue_max := 1.0
 
 @export_group("Power-ups")
 ## Schwergewicht: so viel mal schwerer.
@@ -69,6 +124,10 @@ var power_kind := PowerUp.Kind.NONE
 var power_time_left := 0.0
 ## Aktuelle Größe: 1 = normal, wächst und schrumpft weich.
 var size_factor := 1.0
+## Erschöpfung: 0 = frisch, 1 = man fliegt doppelt so weit.
+var fatigue := 0.0
+## Setzt main.gd kurz vor "LOS!": Wer jetzt dasht, macht einen Fehlstart.
+var watch_false_start := false
 
 var _dash_time_left := 0.0
 var _dash_cooldown_left := 0.0
@@ -86,6 +145,19 @@ var _dash_trail: CPUParticles3D
 var _base_mass := 0.0
 var _base_radius := 0.0
 var _target_size := 1.0
+var _grab_was_held := true
+var _stun_left := 0.0
+var _since_start := 0.0
+var _false_started := false
+var _air_jumps_left := 1
+var _bracing := false
+var _brace_elapsed := 0.0
+var _brace_stamina := 0.0
+var _grab_cooldown_left := 0.0
+var _grab_cooldown_total := 1.0
+var _windup_left := 0.0
+var _throw_target: SumoPlayer
+var _throw_flash := 0.0
 
 @onready var _collision: CollisionShape3D = $CollisionShape3D
 @onready var _tag: Label3D = $NameTag
@@ -98,6 +170,7 @@ func _ready() -> void:
 	# Die Kugelform ist in der Szene geteilt; jeder Spieler braucht eine eigene,
 	# sonst würden bei Riesenwuchs alle Bälle gleichzeitig wachsen.
 	_collision.shape = _collision.shape.duplicate()
+	add_to_group(&"sumo_players")
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
@@ -133,7 +206,19 @@ func reset_to(spawn: Vector3) -> void:
 	_dash_cooldown_left = 0.0
 	_jump_was_held = true
 	_dash_was_held = true
+	_grab_was_held = true
 	_move_dir = Vector3.ZERO
+	fatigue = 0.0
+	watch_false_start = false
+	_false_started = false
+	_stun_left = 0.0
+	_since_start = 0.0
+	_air_jumps_left = 1
+	_bracing = false
+	_brace_stamina = brace_max_time
+	_grab_cooldown_left = 0.0
+	_windup_left = 0.0
+	_throw_target = null
 	_celebrating = false
 	_last_push_time.clear()
 	_clear_power_up()
@@ -151,6 +236,10 @@ func reset_to(spawn: Vector3) -> void:
 func start() -> void:
 	freeze = false
 	input_enabled = true
+	watch_false_start = false
+	_since_start = 0.0
+	if _false_started:
+		_stun_left = false_start_stun
 
 
 ## Siegerjubel bis zur nächsten Runde.
@@ -167,12 +256,43 @@ func get_dash_charge() -> float:
 	return 1.0 - clampf(_dash_cooldown_left / _dash_cooldown_total, 0.0, 1.0)
 
 
+## Kraft für Packen/Stemmen: 0 = leer oder Abklingzeit, 1 = voll.
+func get_grab_charge() -> float:
+	if _grab_cooldown_left > 0.0:
+		return 1.0 - clampf(_grab_cooldown_left / _grab_cooldown_total, 0.0, 1.0)
+	return clampf(_brace_stamina / brace_max_time, 0.0, 1.0)
+
+
+func is_bracing() -> bool:
+	return _bracing
+
+
+func is_stunned() -> bool:
+	return _stun_left > 0.0
+
+
 ## Wird vom anderen Spieler aufgerufen, wenn er uns rammt.
 ## velocity_change gilt für einen normal schweren Ball; schwere Bälle fliegen weniger weit.
-func receive_push(velocity_change: Vector3) -> void:
+## Erschöpfung verstärkt den Stoß; fatigue_gain kommt danach dazu (harte Treffer).
+func receive_push(velocity_change: Vector3, fatigue_gain := 0.0) -> void:
+	velocity_change *= 1.0 + fatigue
+	fatigue = minf(fatigue + fatigue_gain, fatigue_max)
 	apply_central_impulse(velocity_change * _base_mass)
 	if _figure:
 		_figure.wobble(velocity_change * _base_mass / mass)
+	# Ein harter Treffer reißt aus dem Ausholen.
+	if velocity_change.length() > 3.0 and _windup_left > 0.0:
+		_windup_left = 0.0
+		_throw_target = null
+		_start_grab_cooldown(brace_cooldown)
+
+
+## Kurz ohne Kontrolle (geworfen, gekontert, Fehlstart).
+func stun(seconds: float) -> void:
+	_stun_left = maxf(_stun_left, seconds)
+	_end_brace()
+	_windup_left = 0.0
+	_throw_target = null
 
 
 ## Wind schiebt den Ball. Schwere Bälle (Schwergewicht) trotzen ihm besser.
@@ -217,11 +337,17 @@ func _physics_process(delta: float) -> void:
 	_dash_time_left = maxf(_dash_time_left - delta, 0.0)
 	_dash_cooldown_left = maxf(_dash_cooldown_left - delta, 0.0)
 
+	_grab_cooldown_left = maxf(_grab_cooldown_left - delta, 0.0)
+	_throw_flash = maxf(_throw_flash - delta, 0.0)
+
 	if global_position.y < fall_limit:
 		_eliminate()
 		return
 	if freeze:
+		_check_false_start()
 		return
+	_since_start += delta
+	_stun_left = maxf(_stun_left - delta, 0.0)
 
 	if power_kind != PowerUp.Kind.NONE:
 		power_time_left -= delta
@@ -234,11 +360,23 @@ func _physics_process(delta: float) -> void:
 
 	var grounded := _is_grounded()
 	_grounded = grounded
+	if grounded:
+		_air_jumps_left = 1
 	if grounded and not is_dashing():
 		var horizontal := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-		apply_central_force(-horizontal * ground_drag * ground_drag_factor * mass)
+		var drag := ground_drag * ground_drag_factor * (brace_drag_factor if _bracing else 1.0)
+		apply_central_force(-horizontal * drag * mass)
 
-	if not input_enabled or controls == null:
+	if _bracing:
+		_brace_elapsed += delta
+		_brace_stamina = maxf(_brace_stamina - delta, 0.0)
+	else:
+		_brace_stamina = minf(_brace_stamina + delta * brace_recharge, brace_max_time)
+
+	if not input_enabled or controls == null or _stun_left > 0.0:
+		_move_dir = Vector3.ZERO
+		_end_brace()
+		_remember_buttons()
 		return
 
 	var move_dir := _camera_relative(controls.get_move())
@@ -246,18 +384,147 @@ func _physics_process(delta: float) -> void:
 	var accel := move_accel * move_accel_factor * (1.0 if grounded else air_control)
 	if power_kind == PowerUp.Kind.TURBO:
 		accel *= turbo_accel_factor
+	if _bracing:
+		accel *= brace_move_factor
+	elif _windup_left > 0.0:
+		accel *= 0.5
 	apply_central_force(move_dir * accel * mass)
 
+	if _windup_left > 0.0:
+		_windup_left -= delta
+		if _windup_left <= 0.0:
+			_throw(move_dir)
+
+	var grab_held := controls.is_grab_held()
+	if grab_held and not _grab_was_held and _grab_cooldown_left <= 0.0 \
+			and _windup_left <= 0.0 and not is_dashing():
+		var target := _find_grab_target()
+		if target != null:
+			_throw_target = target
+			_windup_left = throw_windup
+			technique.emit(self, &"windup", target)
+		elif grounded and _brace_stamina > brace_max_time * 0.2:
+			_bracing = true
+			_brace_elapsed = 0.0
+			technique.emit(self, &"brace", null)
+	if _bracing and (not grab_held or _brace_stamina <= 0.0 or not grounded):
+		_end_brace()
+
 	var jump_held := controls.is_jump_held()
-	if jump_held and not _jump_was_held and grounded:
-		linear_velocity.y = jump_velocity
-		jumped.emit(self)
-	_jump_was_held = jump_held
+	if jump_held and not _jump_was_held and not _bracing:
+		if grounded:
+			linear_velocity.y = jump_velocity
+			jumped.emit(self)
+		elif _air_jumps_left > 0:
+			_air_jumps_left -= 1
+			linear_velocity.y = air_jump_velocity
+			technique.emit(self, &"air_jump", null)
 
 	var dash_held := controls.is_dash_held()
-	if dash_held and not _dash_was_held and _dash_cooldown_left <= 0.0:
+	if dash_held and not _dash_was_held and _dash_cooldown_left <= 0.0 and _windup_left <= 0.0:
+		_end_brace()
 		_dash(move_dir)
-	_dash_was_held = dash_held
+	_remember_buttons()
+
+
+func _remember_buttons() -> void:
+	if controls == null:
+		return
+	_jump_was_held = controls.is_jump_held()
+	_dash_was_held = controls.is_dash_held()
+	_grab_was_held = controls.is_grab_held()
+
+
+## Dash vor "LOS!" = Fehlstart (Strafe beim Start, siehe start()).
+func _check_false_start() -> void:
+	if controls == null:
+		return
+	var dash_held := controls.is_dash_held()
+	if watch_false_start and dash_held and not _dash_was_held and not _false_started:
+		_false_started = true
+		technique.emit(self, &"false_start", null)
+	_remember_buttons()
+
+
+func _end_brace() -> void:
+	if _bracing:
+		_bracing = false
+		_start_grab_cooldown(brace_cooldown)
+
+
+func _start_grab_cooldown(seconds: float) -> void:
+	_grab_cooldown_left = seconds
+	_grab_cooldown_total = seconds
+
+
+## Nächster Gegner direkt vor uns, oder null.
+func _find_grab_target() -> SumoPlayer:
+	var forward := _facing()
+	var best: SumoPlayer = null
+	var best_distance := INF
+	for node in get_tree().get_nodes_in_group(&"sumo_players"):
+		var other := node as SumoPlayer
+		if other == self or not other.alive or other.freeze:
+			continue
+		var offset := other.global_position - global_position
+		if absf(offset.y) > 1.0:
+			continue
+		offset.y = 0.0
+		var distance := offset.length()
+		if distance > _radius + other._radius + grab_reach or distance < 0.01:
+			continue
+		if offset.dot(forward) / distance < 0.35: # nur vor uns (etwa ±70°)
+			continue
+		if distance < best_distance:
+			best = other
+			best_distance = distance
+	return best
+
+
+## Wurf nach dem Ausholen. Richtung: Eingabe (nach vorn oder zur Seite), sonst geradeaus.
+func _throw(move_dir: Vector3) -> void:
+	var target := _throw_target
+	_throw_target = null
+	_start_grab_cooldown(throw_cooldown)
+	var offset := Vector3.ZERO
+	if target != null and target.alive:
+		offset = target.global_position - global_position
+	offset.y = 0.0
+	var reach := _radius + target._radius + grab_reach + 0.5 if target != null else 0.0
+	if target == null or not target.alive or offset.length() > reach or offset.length() < 0.01:
+		technique.emit(self, &"whiff", null)
+		return
+	var toward := offset.normalized()
+	var dir := move_dir
+	if dir.length_squared() < 0.04:
+		dir = toward
+	elif dir.dot(toward) < 0.0:
+		# Nicht durch sich selbst hindurch werfen: nur den Anteil zur Seite behalten.
+		dir -= toward * dir.dot(toward)
+		if dir.length_squared() < 0.01:
+			dir = toward
+	dir = (dir.normalized() + toward * 0.3).normalized()
+	var strength := throw_push * sqrt(mass / _base_mass)
+	target.stun(throw_stun)
+	target.receive_push(dir * strength + Vector3.UP * throw_lift, fatigue_per_hit)
+	# Wir selbst bleiben stehen (Rückstoß abfangen), die Figur dreht sich mit.
+	linear_velocity = Vector3(linear_velocity.x * 0.3, linear_velocity.y, linear_velocity.z * 0.3)
+	_throw_flash = 0.3
+	technique.emit(self, &"throw", target)
+
+
+## Konter beim frühen Stemmen: Der Angreifer prallt ab und ist kurz benommen.
+func _counter(attacker: SumoPlayer, direction: Vector3) -> void:
+	# Wir stehen wie ein Fels: Der Schwung aus dem Zusammenprall verpufft.
+	linear_velocity = Vector3(0.0, linear_velocity.y, 0.0)
+	attacker.stun(counter_stun)
+	var v := attacker.linear_velocity
+	attacker.linear_velocity = Vector3(0.0, v.y, 0.0)
+	attacker.receive_push(direction * counter_push + Vector3.UP * 2.5, fatigue_per_hit)
+	_end_brace()
+	_grab_cooldown_left = 0.0
+	_brace_stamina = brace_max_time
+	technique.emit(self, &"counter", attacker)
 
 
 func _process(_delta: float) -> void:
@@ -276,8 +543,13 @@ func _dash(move_dir: Vector3) -> void:
 	# Seitliches Tempo verwerfen, damit der Dash genau in Blickrichtung geht.
 	var velocity := linear_velocity
 	var forward_speed := maxf(velocity.dot(dir), 0.0)
-	linear_velocity = dir * (forward_speed + dash_speed) + Vector3.UP * velocity.y
+	var speed := dash_speed
 	_dash_time_left = dash_duration
+	if _since_start <= tachiai_window:
+		speed *= tachiai_factor
+		_dash_time_left *= 1.5
+		technique.emit(self, &"tachiai", null)
+	linear_velocity = dir * (forward_speed + speed) + Vector3.UP * velocity.y
 	_dash_cooldown_left = dash_cooldown
 	if power_kind == PowerUp.Kind.TURBO:
 		_dash_cooldown_left *= turbo_cooldown_factor
@@ -290,7 +562,7 @@ func _on_body_entered(body: Node) -> void:
 	if other == null or not alive or not other.alive:
 		return
 	# Ein Zusammenstoß soll nur einmal zählen, nicht in jedem Physik-Schritt.
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 	var key := other.get_instance_id()
 	if now - float(_last_push_time.get(key, -1.0)) < 0.25:
 		return
@@ -308,11 +580,27 @@ func _on_body_entered(body: Node) -> void:
 	strength *= sqrt(mass / _base_mass)
 	var lift := 0.0
 	var was_dash := is_dashing()
+	var gain := 0.0
 	if was_dash:
+		_dash_time_left = 0.0
+		if other.is_bracing() and other._brace_elapsed <= counter_window:
+			other._counter(self, -dir)
+			return
 		strength += dash_push_bonus
 		lift = 2.0
-		_dash_time_left = 0.0
-	other.receive_push(dir * strength + Vector3.UP * lift)
+		gain = fatigue_per_dash
+	if other.is_bracing():
+		strength *= brace_push_factor
+		lift = 0.0
+		gain = 0.0
+		# Den Stoß aus dem Zusammenprall selbst (Physik) fängt das Stemmen auch ab.
+		var v := other.linear_velocity
+		other.linear_velocity = Vector3(v.x * brace_push_factor, v.y, v.z * brace_push_factor)
+		if was_dash:
+			# Abgeprallt: Der Angreifer federt ein Stück zurück.
+			receive_push(-dir * 3.0)
+			technique.emit(other, &"block", self)
+	other.receive_push(dir * strength + Vector3.UP * lift, gain)
 	# Nur melden, wenn wir aktiv zugestoßen haben, nicht bei bloßem Anlehnen.
 	if was_dash or closing_speed > 1.5:
 		bumped.emit(self, other, strength, was_dash)
@@ -332,6 +620,15 @@ func _is_grounded() -> bool:
 	var to := from + Vector3.DOWN * (_radius + 0.15)
 	var query := PhysicsRayQueryParameters3D.create(from, to, collision_mask, [get_rid()])
 	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+## Blickrichtung: Eingabe, sonst wohin die Figur schaut.
+func _facing() -> Vector3:
+	if _move_dir.length_squared() > 0.04:
+		return _move_dir.normalized()
+	if _figure:
+		return _figure.get_forward()
+	return _camera_forward()
 
 
 func _camera_forward() -> Vector3:
@@ -378,7 +675,17 @@ func _update_figure() -> void:
 	_figure.grounded = _grounded or freeze
 	_figure.dashing = is_dashing()
 	_figure.facing_hint = _move_dir if input_enabled else Vector3.ZERO
-	_figure.set_glow(1.2 if is_dashing() else 0.0)
+	_figure.set_glow(1.2 if is_dashing() or _throw_flash > 0.0 else 0.0)
+	if _stun_left > 0.0:
+		_figure.stance = SumoFigure.Stance.STUN
+	elif _bracing:
+		_figure.stance = SumoFigure.Stance.BRACE
+	elif _windup_left > 0.0:
+		_figure.stance = SumoFigure.Stance.GRAB
+	elif _throw_flash > 0.0:
+		_figure.stance = SumoFigure.Stance.THROW
+	else:
+		_figure.stance = SumoFigure.Stance.NONE
 	if _celebrating:
 		_figure.pose = SumoFigure.Pose.CHEER
 	elif freeze:
@@ -388,4 +695,9 @@ func _update_figure() -> void:
 
 
 func _update_tag() -> void:
+	var text := "P%d" % (player_index + 1)
+	if fatigue > 0.001:
+		text += "  +%d%%" % roundi(fatigue * 100.0)
+	if _tag.text != text:
+		_tag.text = text
 	_tag.global_position = get_global_transform_interpolated().origin + Vector3.UP * (_radius + 0.9)

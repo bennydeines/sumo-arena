@@ -30,11 +30,11 @@ Tastennamen in US-Beschriftung (auf QWERTZ steht bei Z/Y also das Gegenteil).
 
 ## Steuerung
 
-| | Bewegen | Springen | Dash | Kamera drehen |
-|---|---|---|---|---|
-| Tastatur links | W A S D | Leertaste | Shift links | Q / E |
-| Tastatur rechts | Pfeiltasten | Strg rechts oder Num 0 | Shift rechts oder Num , | Entf / Bild ab oder Komma / Punkt |
-| Controller | linker Stick / Steuerkreuz | A | X, RB oder RT | rechter Stick |
+| | Bewegen | Springen | Dash | Packen / Stemmen | Kamera drehen |
+|---|---|---|---|---|---|
+| Tastatur links | W A S D | Leertaste | Shift links | F | Q / E |
+| Tastatur rechts | Pfeiltasten | Shift rechts oder Num 0 | Minus (US: /) oder Num , | Enter oder Num Enter | Entf / Bild ab oder Komma / Punkt |
+| Controller | linker Stick / Steuerkreuz | A | X, RB oder RT | B, LB oder LT | rechter Stick |
 
 - **Esc / Start**: Pause. In der Pause: **O / Y** öffnet die Optionen,
   **Rücktaste / Back** führt zurück zum Hauptmenü.
@@ -42,6 +42,24 @@ Tastennamen in US-Beschriftung (auf QWERTZ steht bei Z/Y also das Gegenteil).
   Jede Mischung geht: beide an der Tastatur, Tastatur und Controller, beide mit Controller.
 - Die Kamera schaut automatisch vom eigenen Ringer Richtung Arenamitte.
   „Vorwärts“ heißt also immer „zur Mitte“, die Kante ist hinter dir.
+
+## Techniken
+
+Angelehnt an echtes Sumo. Nur Dash und Schubsen reicht auf Dauer nicht: Die
+Techniken bilden ein **Schere-Stein-Papier**, man muss den Gegner lesen.
+
+| Technik | So geht's | Wirkung |
+|---|---|---|
+| **Tachi-ai** (Startangriff) | Dash genau bei „LOS!“ (bis 0,35 s danach) | Dash 40 % schneller und länger. Wer in den letzten 0,6 s *vor* „LOS!“ dasht, macht einen **Fehlstart** und steht 0,8 s benommen da. |
+| **Wurf** (Uwatenage) | Packen, wenn ein Gegner direkt vor dir steht | Kurzes Ausholen (0,22 s), dann fliegt der Gegner in die Richtung, die du gerade drückst: nach vorn oder zur Seite. Er ist kurz benommen. |
+| **Stemmen** | Packen, wenn niemand vor dir steht (halten) | Tief in die Knie: Stöße kommen nur zu 20 % an, aber man ist langsam und die Kraft reicht 1,5 s (weißer Balken unter dem Dash-Balken). |
+| **Konter** (Hatakikomi) | Erst stemmen, wenn der Dash schon unterwegs ist (bis 0,3 s vor dem Aufprall) | Der Angreifer prallt ab, fliegt selbst zurück und ist benommen. |
+| **Doppelsprung** | In der Luft nochmal springen | Einmal pro Sprung. Rettet einen, der schon über der Kante hängt. |
+| **Erschöpfung** | passiert von selbst | Jeder harte Treffer macht leichter wegzustoßen: Dash-Treffer +10 %, Wurf und Konter +15 %, bis +100 %. Steht am Namensschild und oben im HUD. Jede Runde frisch. |
+
+Wer schlägt wen: **Dash** unterbricht das Ausholen zum Wurf · **Stemmen** fängt
+den Dash ab · **Wurf** bricht das Stemmen. Wer nur stemmt, wird geworfen; wer nur
+dasht, wird gekontert; wer nur wirft, wird beim Ausholen weggerammt.
 
 ### Eingabegeräte
 
@@ -65,18 +83,19 @@ andere Spieler auf Automatisch gestellt. Ein fest gewählter Controller, der noc
 nicht eingesteckt ist, funktioniert sofort, sobald man ihn ansteckt.
 
 **Zu zweit an einer Tastatur:** Jeder nutzt eine Hand. Links liegt die Hand auf
-WASD, der Daumen auf der Leertaste und der kleine Finger auf Shift links. Rechts
-liegt die Hand auf den Pfeiltasten. Am Laptop springt der Daumen mit Strg rechts, Dash
-ist Shift rechts. Mit Ziffernblock liegen Num 0 und Num , gleich rechts neben Pfeil rechts.
-Shift und Strg haben eine eigene Leitung in der Tastatur, deshalb gehen sie auch
+WASD, der Daumen auf der Leertaste, der kleine Finger auf Shift links und der
+Zeigefinger erreicht F. Rechts liegt die Hand auf den Pfeiltasten; am Laptop liegen
+Shift rechts (springen), Minus (Dash) und Enter (packen) direkt darüber. Mit
+Ziffernblock liegen Num 0, Num , und Num Enter gleich rechts neben den Pfeilen.
+**Strg und Alt sind absichtlich nicht belegt:** Im Browser würde Strg rechts + W
+(das drückt ja der linke Spieler) den Tab schließen, und das kann keine Webseite
+verhindern. Shift hat eine eigene Leitung in der Tastatur, deshalb geht es auch
 dann nicht verloren, wenn beide gleichzeitig viele Tasten drücken. Bei normalen
 Buchstaben kann manche Billigtastatur Tasten „verschlucken“ (Ghosting). Wenn das
 passiert, hilft eine andere Belegung oder ein Controller.
 
 Godot fragt Shift und Strg nicht nach links und rechts getrennt ab. Das übernimmt
 der Autoload `scripts/key_state.gd`, der die Tastenereignisse mitliest.
-- Die Kamera schaut automatisch vom eigenen Ringer Richtung Arenamitte.
-  „Vorwärts“ heißt also immer „zur Mitte“, die Kante ist hinter dir.
 
 ## Projektaufbau
 
@@ -87,21 +106,25 @@ scenes/
   main.tscn            Das Spiel: Arena + Spielablauf
   arena.tscn           Arena „Dohyō“: Plattform, Licht, Himmel, Wasser
   arena_ice.tscn       Arena „Eisscholle“: rutschig, Wind, Schnee
+  arena_garden.tscn    Arena „Tempelgarten“: Steinlaternen und Taiko-Prallpolster
+  arena_mill.tscn      Arena „Bambusmühle“: rotierender Balken zum Drüberspringen
   player.tscn          Der Sumo-Ringer                   ← hier Balancing-Werte einstellen
 scripts/
   game_settings.gd     Autoload: Match-Regeln, Optionen, Tastenbelegung, Speichern/Laden
   options_menu.gd      Optionsmenü (Hauptmenü und Pause)
   main.gd              Splitscreen aufbauen, Runden, Punkte, Pause, HUD
-  player.gd            Bewegung, Sprung, Dash, Schubsen, Ausscheiden
+  player.gd            Bewegung, Sprung, Dash, Schubsen, Techniken, Ausscheiden
   sumo_figure.gd       Die sichtbare Sumo-Figur und ihre Animationen
   shader_warmup.gd     Übersetzt Shader beim Rundenstart (gegen Hänger mitten im Spiel)
   player_controls.gd   Tastatur- und Gamepad-Eingaben, Verteilung der Geräte
   key_state.gd         Autoload: linke und rechte Shift-/Strg-Taste getrennt erkennen
   follow_camera.gd     Verfolgerkamera je Spieler
-  arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind
+  arena.gd             Plattformgröße, Schrumpfen, Startpunkte, Boden, Schnee, Wind, Hindernisse
+  obstacles/           Hindernisse: arena_prop.gd (Basis), stone_lantern.gd, taiko_bumper.gd, sweeper.gd
+  mesh_merge.gd        Fügt Teile zu einem Netz zusammen (weniger Draw Calls)
   menu.gd              Menü
   sfx.gd               Autoload: Soundeffekte und Musik
-  effects.gd           Partikel-Effekte (Treffer, Staub, Ring-out, Platscher, Konfetti)
+  effects.gd           Partikel-Effekte (Treffer, Staub, Ring-out, Platscher, Konfetti) und Schriftzüge
   power_up.gd          Ein Power-up: Sorten, Aussehen, Einsammeln
   power_up_spawner.gd  Lässt Power-ups während der Runde erscheinen
 audio/                 Soundeffekte und Musik (WAV)
@@ -116,6 +139,7 @@ tests/
   power_up_test.tscn   Test aller Power-ups ohne Grafik
   arena_test.tscn      Test der Eisscholle (Rutschen, Wind) und der Arena-Auswahl
   options_test.tscn    Test der Optionen (Tastenbelegung, Geräte, geteilte Tastatur)
+  technique_test.tscn  Test der Techniken (Tachi-ai, Wurf, Stemmen, Konter ...) und Hindernisse
   benchmark.tscn       Leistungsmessung: Bildzeiten, Draw Calls, Hänger
   screenshot.tscn      Macht ein Bildschirmfoto vom Spiel oder Menü
   closeup.tscn         Nahaufnahme der Figuren (im Editor mit F6 starten)
@@ -186,12 +210,15 @@ Code: `scripts/game_settings.gd` (Werte, Speichern, Anwenden) und `scripts/optio
 
 ## Arenen
 
-Im Menü wählbar: **Dohyō**, **Eisscholle** oder **Zufall** (pro Match ausgewürfelt).
+Im Menü wählbar: **Dohyō**, **Eisscholle**, **Tempelgarten**, **Bambusmühle** oder
+**Zufall** (pro Match ausgewürfelt).
 
 | Arena | Besonderheit |
 |---|---|
 | Dohyō | Sandboden mit gutem Halt, Tageslicht |
 | Eisscholle | Rutschig: weniger Grip, kaum Bremsen, Stöße tragen weiter. Alle 10–16 s eine **Windböe**: ein Pfeil auf dem Eis und „Ein Sturm zieht auf!“ kündigen sie 1,8 s vorher an, dann drückt der Wind 3 s lang alle in Pfeilrichtung. Gegensteuern hilft, Schwergewicht auch. Nacht, Schneefall, treibende Eisschollen |
+| Tempelgarten | Moosboden in der Abendsonne. Vier **Steinlaternen** im inneren Ring: Deckung, Bande zum Gegner-Andrücken, man kann draufspringen. Vier **Taiko-Trommeln** nah am Rand sind Prallpolster: Wer dagegen rollt (oder gestoßen wird), fliegt mit „Boing“ zurück, je schneller, desto weiter. Schrumpft die Plattform unter den Trommeln weg (nach etwa 38 s), kippen sie ins Wasser. |
+| Bambusmühle | Holzdeck. Ein **Bambusbalken** dreht sich um den Pfosten in der Mitte: rechtzeitig drüberspringen, sonst fegt er einen weg. Wird in der Runde schneller (eine Umdrehung erst in 11 s, nach einer Minute in 5 s) und dreht jede Runde zufällig links- oder rechtsherum. Gemein: Gegner in den Balken werfen. |
 
 Alle Arenen nutzen `scripts/arena.gd`; die Unterschiede sind Exporte am Arena-Node
 (Inspector der jeweiligen Szene): Größe, Schrumpfen, `ground_drag_factor` und
@@ -201,6 +228,15 @@ Alle Arenen nutzen `scripts/arena.gd`; die Unterschiede sind Exporte am Arena-No
 ändern, dann in `GameSettings.ARENAS` (`scripts/game_settings.gd`) eintragen.
 Die Szene braucht die Nodes `Platform/Collision`, `Platform/Base`, `Platform/Surface`,
 `Platform/Rock` und `Water`.
+
+**Hindernisse** sind einfach Kinder der Arena-Szene, z. B. ein `StaticBody3D` mit dem
+Skript `scripts/obstacles/taiko_bumper.gd` (Position im Inspector setzen). Feste
+Hindernisse erben von `ArenaProp` und kippen ins Wasser, sobald die schrumpfende
+Plattform unter ihnen wegschmilzt. Die Arena
+ruft bei jedem Kind `reset_round()` zum Rundenstart und `update_round(rundenzeit)`
+jedes Bild auf, falls vorhanden, und leitet ein Signal `hit` an `main.gd` weiter
+(Kamerawackeln, Funken). Hindernisse bauen ihr Aussehen per Code mit
+`MeshMerge.build_colored()`: ein Netz mit Vertex-Farben = ein Draw Call pro Objekt.
 
 ## Power-ups
 
@@ -229,10 +265,15 @@ Alle wichtigen Werte sind `@export`-Variablen und im **Inspector** einstellbar:
 
 - `scenes/player.tscn` → Node `Player`: Beschleunigung, Sprunghöhe, Dash-Tempo,
   Dash-Abklingzeit, Stoßstärke (`push_base`, `push_speed_factor`, `dash_push_bonus`).
+  Techniken: Wurf (`throw_windup`, `throw_push`, `throw_cooldown`), Stemmen
+  (`brace_max_time`, `brace_push_factor`), Konter (`counter_window`, `counter_push`),
+  Start (`tachiai_window`, `tachiai_factor`, `false_start_stun`), `air_jump_velocity`
+  und Erschöpfung (`fatigue_per_hit`, `fatigue_per_dash`, `fatigue_max`).
 - `scenes/arena.tscn` → Node `Arena`: Radius, Mindestradius, ab wann und wie schnell
   die Plattform schrumpft.
 
-Faustregel: Wirkt der Dash zu stark, senke zuerst `dash_push_bonus`.
+Faustregel: Wirkt der Dash zu stark, senke zuerst `dash_push_bonus`. Wird zu viel
+gestemmt, kürze `brace_max_time`; ist der Konter zu leicht, kürze `counter_window`.
 Rutschen die Ringer zu sehr, erhöhe `ground_drag`.
 
 ## Leistung
@@ -277,6 +318,8 @@ Optionen prüfen: `godot --headless --fixed-fps 60 res://tests/options_test.tscn
 
 Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn`
 
+Techniken und Hindernisse prüfen: `godot --headless --fixed-fps 60 res://tests/technique_test.tscn`
+
 Leistung messen (braucht ein Fenster, also ohne `--headless`):
 `godot --rendering-method gl_compatibility --fixed-fps 60 res://tests/benchmark.tscn`.
 Gibt Schnitt, p95, das schlimmste Bild, Draw Calls und jeden Hänger mit dem Ereignis
@@ -289,4 +332,5 @@ Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lasse
 - Controller-Tasten in den Optionen umbelegen
 - Modellierte Figuren aus Blender mit Gesichtsausdrücken und Kostümen
 - Weitere Power-ups: Eisboden, Magnet, Unsichtbarkeit
-- Weitere Arenen: rotierende Plattform, Plattform mit Löchern, Lava mit aufsteigenden Blasen
+- Computergegner (KI), damit man auch allein üben kann
+- Weitere Arenen: Plattform mit Löchern, Lava mit aufsteigenden Blasen

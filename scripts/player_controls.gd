@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## Gamepad (Xbox-Bezeichnungen, PlayStation entsprechend):
 ##   linker Stick / Steuerkreuz = bewegen, rechter Stick = Kamera,
-##   A = springen, X oder RB oder RT = Dash.
+##   A = springen, X oder RB oder RT = Dash, B oder LB oder LT = Packen/Stemmen.
 
 const STICK_DEADZONE := 0.2
 const TRIGGER_THRESHOLD := 0.5
@@ -115,7 +115,8 @@ static func key_name(binding: int) -> String:
 	elif DisplayServer.get_name() == "headless" or OS.has_feature("web"):
 		# Ohne Fenster (Tests mit --headless) und im Browser kann Godot das
 		# Tastaturlayout nicht nachschlagen: Dann gilt die US-Beschriftung.
-		name = OS.get_keycode_string(code)
+		# Ausnahme: Die Taste "/" (US) ist auf deutschen Tastaturen das Minus.
+		name = "- (US: /)" if code == KEY_SLASH else OS.get_keycode_string(code)
 	else:
 		var label := DisplayServer.keyboard_get_label_from_physical(code as Key)
 		name = OS.get_keycode_string(label if label != KEY_NONE else code)
@@ -209,6 +210,17 @@ func is_dash_held() -> bool:
 	return (Input.is_joy_button_pressed(joypad, JOY_BUTTON_X)
 		or Input.is_joy_button_pressed(joypad, JOY_BUTTON_RIGHT_SHOULDER)
 		or Input.get_joy_axis(joypad, JOY_AXIS_TRIGGER_RIGHT) > TRIGGER_THRESHOLD)
+
+
+## Packen/Stemmen: B, LB oder LT am Controller.
+func is_grab_held() -> bool:
+	if _key("grab"):
+		return true
+	if joypad < 0:
+		return false
+	return (Input.is_joy_button_pressed(joypad, JOY_BUTTON_B)
+		or Input.is_joy_button_pressed(joypad, JOY_BUTTON_LEFT_SHOULDER)
+		or Input.get_joy_axis(joypad, JOY_AXIS_TRIGGER_LEFT) > TRIGGER_THRESHOLD)
 
 
 func _key(action: String) -> bool:

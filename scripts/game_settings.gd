@@ -23,13 +23,16 @@ const PLAYER_COLORS: Array[Color] = [
 const ARENAS: Array[Dictionary] = [
 	{"name": "Dohyō", "scene": "res://scenes/arena.tscn"},
 	{"name": "Eisscholle", "scene": "res://scenes/arena_ice.tscn"},
+	{"name": "Tempelgarten", "scene": "res://scenes/arena_garden.tscn"},
+	{"name": "Bambusmühle", "scene": "res://scenes/arena_mill.tscn"},
 ]
 
 ## Tastenaktionen in der Reihenfolge, wie sie im Optionsmenü erscheinen.
-const KEY_ACTIONS: Array[String] = ["up", "down", "left", "right", "jump", "dash", "cam_left", "cam_right"]
+const KEY_ACTIONS: Array[String] = ["up", "down", "left", "right", "jump", "dash", "grab", "cam_left", "cam_right"]
 const KEY_ACTION_NAMES := {
 	"up": "Vorwärts", "down": "Rückwärts", "left": "Links", "right": "Rechts",
-	"jump": "Springen", "dash": "Dash", "cam_left": "Kamera links", "cam_right": "Kamera rechts",
+	"jump": "Springen", "dash": "Dash", "grab": "Packen / Stemmen",
+	"cam_left": "Kamera links", "cam_right": "Kamera rechts",
 }
 ## Die zwei Tastaturschemata. Teilen sich zwei Spieler eine Tastatur, nimmt
 ## einer die linke, der andere die rechte Hälfte.
@@ -37,28 +40,32 @@ const KEYBOARD_NAMES: Array[String] = ["Tastatur links", "Tastatur rechts"]
 ## Standardbelegung (physische Tasten, also unabhängig von QWERTZ/QWERTY).
 ## Gedacht für zwei Spieler an einer Tastatur, jeder mit einer Hand:
 ## - Links: WASD laufen, Daumen auf der Leertaste, kleiner Finger auf Shift links.
-## - Rechts: Pfeiltasten laufen. Auf dem Laptop springt der Daumen mit Strg rechts
-##   und Dash ist Shift rechts; mit Ziffernblock liegen Num 0 und Num , direkt
-##   neben der Pfeil-rechts-Taste.
-## Shift und Strg sind Sondertasten mit eigener Leitung: Sie "verschlucken" sich
-## nicht, auch wenn viele Tasten gleichzeitig gedrückt sind (kein Ghosting).
+##   Packen mit F (Zeigefinger).
+## - Rechts: Pfeiltasten laufen. Auf dem Laptop liegen Shift rechts (Springen),
+##   die Minus-Taste (Dash) und Enter (Packen) direkt über den Pfeilen; mit
+##   Ziffernblock sind es Num 0, Num , und Num Enter neben den Pfeilen.
+## Strg und Alt sind absichtlich nicht belegt: Im Browser schließt Strg + W
+## (W drückt ja der linke Spieler) sonst den Tab, und das lässt sich nicht abfangen.
+## Shift ist eine Sondertaste mit eigener Leitung: Sie "verschluckt" sich nicht,
+## auch wenn viele Tasten gleichzeitig gedrückt sind (kein Ghosting).
 ## Bei Shift/Strg/Alt steht ab Bit 32 die Seite (siehe PlayerControls.make_key).
 const DEFAULT_KEYS: Array[Dictionary] = [
 	{
 		"up": [KEY_W], "down": [KEY_S], "left": [KEY_A], "right": [KEY_D],
 		"cam_left": [KEY_Q], "cam_right": [KEY_E],
-		"jump": [KEY_SPACE], "dash": [KEY_SHIFT | (KEY_LOCATION_LEFT << 32)],
+		"jump": [KEY_SPACE], "dash": [KEY_SHIFT | (KEY_LOCATION_LEFT << 32)], "grab": [KEY_F],
 	},
 	{
 		"up": [KEY_UP], "down": [KEY_DOWN], "left": [KEY_LEFT], "right": [KEY_RIGHT],
 		"cam_left": [KEY_DELETE, KEY_COMMA], "cam_right": [KEY_PAGEDOWN, KEY_PERIOD],
-		"jump": [KEY_CTRL | (KEY_LOCATION_RIGHT << 32), KEY_KP_0],
-		"dash": [KEY_SHIFT | (KEY_LOCATION_RIGHT << 32), KEY_KP_PERIOD],
+		"jump": [KEY_SHIFT | (KEY_LOCATION_RIGHT << 32), KEY_KP_0],
+		"dash": [KEY_SLASH, KEY_KP_PERIOD],
+		"grab": [KEY_ENTER, KEY_KP_ENTER],
 	},
 ]
 ## Erhöhen, wenn sich die Standardbelegung grundlegend ändert: Ältere gespeicherte
 ## Belegungen werden dann verworfen.
-const KEYS_VERSION := 2
+const KEYS_VERSION := 3
 
 ## Eingabegerät pro Spieler (Optionen). Werte ab 0 sind Controller-Nummern.
 const DEVICE_AUTO := -1
