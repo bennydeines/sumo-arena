@@ -145,7 +145,7 @@ Power-ups einzeln prüfen: `godot --headless --fixed-fps 60 res://tests/power_up
 
 Eisscholle prüfen: `godot --headless --fixed-fps 60 res://tests/arena_test.tscn`
 
-Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lässt sich die Spielerzahl wählen. Exit-Code 0 bedeutet bestanden.
+Mit `SMOKE_PLAYERS=4` (Spielerzahl) und `SMOKE_ARENA=1` (Eisscholle) vorab lassen sich Spielerzahl und Arena wählen. Exit-Code 0 bedeutet bestanden.
 
 ## Ideen für die nächsten Schritte
 
